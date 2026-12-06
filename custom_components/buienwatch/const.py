@@ -25,7 +25,12 @@ BAR_GRAPH_SEGMENTS = 8
 BAR_GRAPH_SEGMENT_MINUTES = 15
 SAMPLE_GRID_MINUTES = 5
 
-BUIENRADAR_URL = "https://gps.buienradar.nl/getrr.php?lat={lat:.2f}&lon={lon:.2f}&c={cachebuster}"
+# gps.buienradar.nl/getrr.php (the long-standing endpoint) now permanently
+# redirects here.
+BUIENRADAR_URL = (
+    "https://gadgets.buienradar.nl/data/raintext/"
+    "?lat={lat:.2f}&lon={lon:.2f}&c={cachebuster}"
+)
 BUIENALARM_URL = (
     "https://imn-rust-lb.infoplaza.io/v4/nowcast/ba/timeseries/"
     "{lat:.3f}/{lon:.3f}/?c={cachebuster}"

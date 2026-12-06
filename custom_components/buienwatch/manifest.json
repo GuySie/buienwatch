@@ -1,8 +1,10 @@
 {
   "domain": "buienwatch",
   "name": "Buienwatch",
+  "categories": ["weather_alerts.forecasts"],
   "codeowners": ["@guysie"],
   "config_flow": true,
+  "connectivity": ["cloud"],
   "documentation": "https://github.com/guysie/buienwatch",
   "integration_type": "device",
   "iot_class": "cloud_polling",

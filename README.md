@@ -43,6 +43,7 @@ Each configured tracker becomes its own device with:
   Switching takes effect immediately (no reload), and only the source(s) the
   current mode actually needs get polled.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 ### HACS
@@ -55,6 +56,7 @@ then install "Buienwatch" and restart Home Assistant.
 Copy `custom_components/buienwatch` into your Home Assistant config's
 `custom_components/` directory and restart.
 
+<!-- ha-marketplace:exclude-end -->
 ## Configuration
 
 Settings → Devices & Services → Add Integration → **Buienwatch**, then pick

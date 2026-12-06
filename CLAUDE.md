@@ -106,10 +106,11 @@ only) both sources failed independently.
 
 Despite the "Dutch/Belgian" framing above, the two upstream APIs behave very differently outside NL/BE:
 
-- **Buienradar hard-rejects non-NL/BE coordinates.** `gps.buienradar.nl/getrr.php` returns the plain-text body
+- **Buienradar hard-rejects non-NL/BE coordinates.** The endpoint (`gadgets.buienradar.nl/data/raintext/` —
+  the old `gps.buienradar.nl/getrr.php` 301-redirects there as of 2026-12-06) returns HTTP 404 with the body
   `Not found: location must be inside the Netherlands or Belgium.` for any lat/lon outside NL/BE — confirmed for
-  DE, FR, UK, US, DK, ES, PL, IT, NO, SE, IE, CZ, CH. This already degrades cleanly: no `|` lines parse, so
-  `async_fetch_buienradar()` raises `BuienwatchParseError`, which `_safe_fetch()` turns into `None`.
+  DE, FR, UK, US, DK, ES, PL, IT, NO, SE, IE, CZ, CH. This already degrades cleanly:
+  `async_fetch_buienradar()` raises `BuienwatchParseError` on the non-200, which `_safe_fetch()` turns into `None`.
 - **Buienalarm always returns HTTP 200 everywhere on Earth**, but `imn-rust-lb.infoplaza.io/.../timeseries/` responses
   carry a `summary.source` field revealing three real backing-data tiers, not a generic fake fallback:
   - `radar-nl` — NL, BE, and also western Germany near the border (e.g. Cologne, 50.94/6.96)
@@ -161,6 +162,27 @@ Still true regardless of which attempt: the top of the scale (▇/█/▓, ≥2.
 one moderate rain event, never anything deep inside the ▓ overflow bucket (just one boundary-exact 10.0 mm/h
 reading). Re-running the `reference/` capture during an actual heavy/convective rain event would be the way to
 gain confidence there, though the constant-ratio derivation itself doesn't depend on that the way Attempt 1 did.
+
+## Keeping up with Home Assistant (reviewed 2026-12-06)
+
+The developer blog moved to https://contributors.home-assistant.io/blog (RSS at `/blog/rss.xml`); the old
+`developers.home-assistant.io` redirects there. Check it before non-trivial changes — custom-integration
+deprecations get 12 months' notice there. State as of the last review:
+
+- Home Assistant 2026.11+ ships a built-in **Marketplace** that installs HACS-style repositories; its
+  publishing guide is at `/marketplace/guides/integrations/`. For it, `manifest.json` carries `categories`
+  and `connectivity`, `hacs.json` carries the minimum `homeassistant` version (raise it when using a newer
+  core API), README install steps sit between `ha-marketplace:exclude-start/end` comments, and translations
+  live only in `translations/*.json` (no `strings.json` for custom integrations).
+- Combining a config entry update listener with a config flow's reloading helpers is an error from 2026.12.
+  This integration keeps the listener (options apply live), so the flow must never reload: hence
+  `_abort_if_unique_id_configured(reload_on_update=False)`. Don't add `async_update_reload_and_abort()` or
+  `OptionsFlowWithReload`.
+- Deliberately not adopted because they'd raise the minimum HA version for no functional gain:
+  `async_setup_entry`/`async_unload_entry` returning `None` with `async_unload_platforms_or_raise` (2026.11;
+  custom integrations may keep returning bools) and `UpdateFailedUnreachable` (2026.12).
+- Still conventional-but-optional and not done: icon translations (`icons.json`) instead of `_attr_icon`,
+  sentence-case entity names, a diagnostics platform, a reconfigure flow.
 
 ## Known gaps (see git log / commit messages for context)
 
