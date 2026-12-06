@@ -121,6 +121,9 @@ async def test_entities_and_combined_forecast(hass, located, buienradar, buienal
 
     assert hass.states.get("sensor.rain_guy_forecast").state == "▅" * 8
     assert float(hass.states.get("sensor.rain_guy_current_intensity").state) == 1.0
+    assert float(hass.states.get("sensor.rain_guy_peak_intensity").state) == 1.0
+    # Buienradar says 1.0 throughout and Buienalarm 0.0; max-per-slot wins.
+    assert float(hass.states.get("sensor.rain_guy_minimum_intensity").state) == 1.0
     assert hass.states.get("sensor.rain_guy_starts_in").state == "0"
     assert hass.states.get("select.rain_guy_data_source").state == "combined"
     # Raw per-source sensors are opt-in.
@@ -197,13 +200,13 @@ async def test_unique_ids_migrate_to_entry_id(hass, located, buienradar, buienal
     # The pre-existing registry entries were reused, not duplicated.
     assert hass.states.get("sensor.my_rain").state == "▁" * 8
     entries = er.async_entries_for_config_entry(registry, entry.entry_id)
-    assert len(entries) == 8
+    assert len(entries) == 9
     assert all(e.unique_id.startswith(entry.entry_id) for e in entries)
 
     # Setting up again is a no-op.
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 8
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 9
 
 
 async def test_reconfigure_switches_tracked_entity(hass, located, buienradar, buienalarm):
@@ -478,7 +481,7 @@ async def test_migration_survives_old_and_new_ids_side_by_side(
     assert entry.state is ConfigEntryState.LOADED
     assert registry.async_get(stale.entity_id) is None
     assert registry.async_get(kept.entity_id).unique_id == f"{entry.entry_id}_bar_graph"
-    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 8
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 9
 
 
 async def test_reconfigure_when_old_entity_is_gone(hass, located, buienradar, buienalarm):

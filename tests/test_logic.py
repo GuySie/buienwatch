@@ -111,7 +111,7 @@ def test_bar_graph_uses_peak_of_each_15_minute_segment():
 
 def test_gauges_dry():
     gauges = compute_gauges(combine_samples(series([0.0] * 24), None, now=NOW))
-    assert (gauges.current, gauges.peak) == (0.0, 0.0)
+    assert (gauges.current, gauges.peak, gauges.minimum) == (0.0, 0.0, 0.0)
     assert gauges.minutes_until_start is None
     assert gauges.minutes_until_stop is None
 
@@ -121,6 +121,7 @@ def test_gauges_shower_later():
     gauges = compute_gauges(combine_samples(series(values), None, now=NOW))
     assert gauges.current == 0.0
     assert gauges.peak == 3.0
+    assert gauges.minimum == 0.0
     assert gauges.minutes_until_start == 30
     assert gauges.minutes_until_stop == 45
 
@@ -134,7 +135,7 @@ def test_gauges_rain_through_end_of_window():
 
 def test_gauges_empty():
     gauges = compute_gauges([])
-    assert gauges.current is None and gauges.peak is None
+    assert gauges.current is None and gauges.peak is None and gauges.minimum is None
 
 
 def test_buienradar_code_conversion():
@@ -293,3 +294,9 @@ def test_parse_buienalarm():
 def test_parse_buienalarm_rejects_unexpected_shapes(payload):
     with pytest.raises(BuienwatchParseError):
         _parse_buienalarm(payload)
+
+
+def test_gauges_minimum_of_continuous_rain():
+    values = [2.0] * 10 + [0.4] + [5.0] * 13
+    gauges = compute_gauges(combine_samples(series(values), None, now=NOW))
+    assert (gauges.minimum, gauges.peak, gauges.current) == (0.4, 5.0, 2.0)

@@ -78,6 +78,7 @@ class BuienwatchData:
     bar_graph: str
     current_intensity: float | None
     peak_intensity: float | None
+    minimum_intensity: float | None
     minutes_until_start: int | None
     minutes_until_stop: int | None
     buienradar_samples: list[RainSample] | None
@@ -169,6 +170,7 @@ class BuienwatchDataUpdateCoordinator(DataUpdateCoordinator[BuienwatchData]):
             bar_graph=bar_graph,
             current_intensity=gauges.current,
             peak_intensity=gauges.peak,
+            minimum_intensity=gauges.minimum,
             minutes_until_start=gauges.minutes_until_start,
             minutes_until_stop=gauges.minutes_until_stop,
             buienradar_samples=buienradar_samples,

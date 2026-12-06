@@ -28,8 +28,9 @@ Each configured tracker becomes its own device with:
 - **Forecast** — an 8-character Unicode bar graph (`▁▂▃▄▅▆▇█▓`) covering the
   next 2 hours in 15-minute segments. Drop this sensor's state straight into
   a Text Image complication.
-- **Current intensity** / **Peak intensity** — mm/h gauges for right now and
-  the worst point in the forecast window.
+- **Current intensity** / **Peak intensity** / **Minimum intensity** — mm/h
+  gauges for right now and for the worst and the lightest point in the 2-hour
+  forecast window. The minimum is 0 whenever any dry spell is forecast.
 - **Starts in** / **Stops in** — minutes until rain starts/stops, `unknown`
   when not applicable.
 - Two diagnostic sensors (disabled by default) exposing the raw Buienradar

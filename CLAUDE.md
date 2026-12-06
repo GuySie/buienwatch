@@ -79,8 +79,8 @@ and never over a real reading (Buienalarm does cover the current slot, so Combin
 **Entity/sensor layout** (`entity.py`, `sensor.py`, `select.py`): `BuienwatchEntity` is the shared `CoordinatorEntity`
 base, keyed by `entry.entry_id` for `DeviceInfo`. Entity unique IDs are `<entry_id>_<suffix>`; up to v1.0.1
 they were `<tracked entity id>_<suffix>`, and `_async_migrate_unique_ids()` in `__init__.py` re-keys those on
-setup — keep it. Icons live in `icons.json`, names (sentence case) in `translations/en.json`. Each tracked entity gets 7 sensors — 5 enabled by default (bar
-graph, current/peak intensity, minutes-until-start/stop) and 2 diagnostic raw-sample sensors per source, disabled
+setup — keep it. Icons live in `icons.json`, names (sentence case) in `translations/en.json`. Each tracked entity gets 8 sensors — 6 enabled by default (bar
+graph, current/peak/minimum intensity, minutes-until-start/stop) and 2 diagnostic raw-sample sensors per source, disabled
 by default (`EntityCategory.DIAGNOSTIC`, `entity_registry_enabled_default = False`; an enum sensor whose state is
 `ok`/`failed`/`not_queried` — never the literal `unavailable`, which Home Assistant reserves), for anyone who wants to build
 custom templates against the raw per-source series (mirrors the old Node-RED `sensor.*.data` habit this

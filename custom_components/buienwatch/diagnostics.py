@@ -40,6 +40,7 @@ async def async_get_config_entry_diagnostics(
             "bar_graph": data.bar_graph,
             "current_intensity": data.current_intensity,
             "peak_intensity": data.peak_intensity,
+            "minimum_intensity": data.minimum_intensity,
             "minutes_until_start": data.minutes_until_start,
             "minutes_until_stop": data.minutes_until_stop,
             "data_source_mode": data.data_source_mode.value,

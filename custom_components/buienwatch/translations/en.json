@@ -66,6 +66,9 @@
       "peak_intensity": {
         "name": "Peak intensity"
       },
+      "minimum_intensity": {
+        "name": "Minimum intensity"
+      },
       "minutes_until_start": {
         "name": "Starts in"
       },

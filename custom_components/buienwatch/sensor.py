@@ -29,6 +29,7 @@ async def async_setup_entry(
             BuienwatchBarGraphSensor(coordinator),
             BuienwatchCurrentIntensitySensor(coordinator),
             BuienwatchPeakIntensitySensor(coordinator),
+            BuienwatchMinimumIntensitySensor(coordinator),
             BuienwatchMinutesUntilStartSensor(coordinator),
             BuienwatchMinutesUntilStopSensor(coordinator),
             BuienwatchRawSensor(
@@ -123,6 +124,26 @@ class BuienwatchPeakIntensitySensor(BuienwatchEntity, SensorEntity):
     def native_value(self) -> float | None:
         """Return the peak intensity in mm/h."""
         return self.coordinator.data.peak_intensity
+
+
+class BuienwatchMinimumIntensitySensor(BuienwatchEntity, SensorEntity):
+    """Lowest combined rain intensity across the forecast window."""
+
+    _attr_translation_key = "minimum_intensity"
+    _attr_device_class = SensorDeviceClass.PRECIPITATION_INTENSITY
+    _attr_native_unit_of_measurement = UnitOfVolumetricFlux.MILLIMETERS_PER_HOUR
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: BuienwatchDataUpdateCoordinator) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_minimum_intensity"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the minimum intensity in mm/h."""
+        return self.coordinator.data.minimum_intensity
 
 
 class BuienwatchMinutesUntilStartSensor(BuienwatchEntity, SensorEntity):
