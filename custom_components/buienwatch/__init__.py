@@ -81,10 +81,12 @@ async def _async_update_listener(hass: HomeAssistant, entry: BuienwatchConfigEnt
     )
 
     # A reconfigure can retitle the entry; the device is named after it.
+    # (Looked up per config entry: async_get_device() is deprecated in newer
+    # cores and its replacements don't exist in older ones.)
     device_registry = dr.async_get(hass)
-    device = device_registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
-    if device is not None and device.name != entry.title:
-        device_registry.async_update_device(device.id, name=entry.title)
+    for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
+        if device.name != entry.title:
+            device_registry.async_update_device(device.id, name=entry.title)
 
     await coordinator.async_request_refresh()
 

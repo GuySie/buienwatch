@@ -226,7 +226,7 @@ async def test_reconfigure_switches_tracked_entity(hass, located, buienradar, bu
     # Refetched for the new entity's location, same entities as before.
     assert buienradar.await_args.args[1:] == (51.92, 4.48)
     assert hass.states.get("sensor.rain_guy_forecast").state == "▁" * 8
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     assert device.name == "Rain – Phone"
 
 
@@ -529,5 +529,5 @@ async def test_update_failure_then_recovery(hass, located, buienradar, buienalar
 
 async def test_device_is_a_service(hass, located, buienradar, buienalarm):
     entry = await setup_entry(hass)
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     assert device.entry_type is dr.DeviceEntryType.SERVICE

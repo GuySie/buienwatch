@@ -18,10 +18,12 @@ Validation happens these ways:
   - `tests/test_logic.py` covers the pure logic in `helpers.py`/`api.py` and needs only `pytest`;
     `tests/conftest.py` loads those modules under a stand-in package name (`buienwatch_pure`) and stubs
     `aiohttp` when it isn't installed.
-  - `tests/test_integration.py` runs the config/options/reconfigure flows, coordinator, entities, unique-ID
+  - `tests/test_integration.py` (time frozen mid-slot by an autouse fixture) runs the config/options/reconfigure flows, coordinator, entities, unique-ID
     migration and diagnostics inside a real Home Assistant core, with the two fetch functions patched. It
     needs `pip install pytest-homeassistant-custom-component` (which pulls in `homeassistant`; use a venv) and
-    is skipped when that isn't installed.
+    is skipped when that isn't installed. pip picks the newest core the Python version can run, so CI runs a
+    3.13/3.14 matrix to cover an older and a recent core (2026.2 and 2026.10 as of 2026-12-06) — the newer
+    one turns deprecated core calls into test failures, which is how `async_get_device` got caught.
 - **Static/CI validation** — two more GitHub Actions workflows run on every push (`.github/workflows/`):
   `validate-with-hassfest.yaml` (Home Assistant's own manifest/integration structure linter) and
   `validate-hacs.yml` (HACS repository requirements). Both also run on a daily cron, which GitHub
