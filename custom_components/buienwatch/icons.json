@@ -1,0 +1,26 @@
+{
+  "entity": {
+    "select": {
+      "data_source": {
+        "default": "mdi:weather-pouring"
+      }
+    },
+    "sensor": {
+      "bar_graph": {
+        "default": "mdi:chart-bar"
+      },
+      "minutes_until_start": {
+        "default": "mdi:timer-sand"
+      },
+      "minutes_until_stop": {
+        "default": "mdi:timer-sand-complete"
+      },
+      "buienradar_raw": {
+        "default": "mdi:radar"
+      },
+      "buienalarm_raw": {
+        "default": "mdi:radar"
+      }
+    }
+  }
+}

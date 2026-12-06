@@ -28,13 +28,16 @@ Each configured tracker becomes its own device with:
 - **Forecast** — an 8-character Unicode bar graph (`▁▂▃▄▅▆▇█▓`) covering the
   next 2 hours in 15-minute segments. Drop this sensor's state straight into
   a Text Image complication.
-- **Current Intensity** / **Peak Intensity** — mm/h gauges for right now and
-  the worst point in the forecast window.
-- **Starts In** / **Stops In** — minutes until rain starts/stops, `unknown`
+- **Current intensity** / **Peak intensity** / **Minimum intensity** — mm/h
+  gauges for right now and for the worst and the lightest point in the 2-hour
+  forecast window. The minimum is 0 whenever any dry spell is forecast.
+- **Starts in** / **Stops in** — minutes until rain starts/stops, `unknown`
   when not applicable.
 - Two diagnostic sensors (disabled by default) exposing the raw Buienradar
   and Buienalarm sample series, for building your own templates/automations.
-- **Data Source** — a select entity, right on the device page, to choose:
+  Their state says how that source did on the last update: `ok`, `failed`,
+  or `not_queried` (the current mode didn't need it).
+- **Data source** — a select entity, right on the device page, to choose:
   - **Buienradar only** / **Buienalarm only** — poll a single source, no fallback.
   - **Buienradar, fall back to Buienalarm** / **Buienalarm, fall back to Buienradar** —
     poll one source; only query the other if the first one errors or is unavailable.
@@ -43,6 +46,7 @@ Each configured tracker becomes its own device with:
   Switching takes effect immediately (no reload), and only the source(s) the
   current mode actually needs get polled.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 ### HACS
@@ -55,12 +59,20 @@ then install "Buienwatch" and restart Home Assistant.
 Copy `custom_components/buienwatch` into your Home Assistant config's
 `custom_components/` directory and restart.
 
+<!-- ha-marketplace:exclude-end -->
 ## Configuration
 
 Settings → Devices & Services → Add Integration → **Buienwatch**, then pick
 the `person` or `device_tracker` entity to follow. Repeat to track additional
 people. The poll interval (default 5 minutes) can be changed afterwards via
-the integration's options.
+the integration's options, which also offer the data source — handy if the
+integration can't start with the current one (for instance Buienradar only,
+while abroad).
+
+To follow a different person or tracker with an existing set of sensors, use
+**Reconfigure** on the integration entry — the sensors keep their entity IDs
+and history. **Download diagnostics** on the same entry gives a snapshot for
+bug reports, with the tracked location redacted.
 
 ## Apple Watch complication
 

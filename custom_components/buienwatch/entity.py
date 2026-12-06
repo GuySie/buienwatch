@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, MANUFACTURER
@@ -26,4 +26,5 @@ class BuienwatchEntity(CoordinatorEntity[BuienwatchDataUpdateCoordinator]):
             name=entry.title,
             manufacturer=MANUFACTURER,
             model="Rain Nowcast",
+            entry_type=DeviceEntryType.SERVICE,
         )

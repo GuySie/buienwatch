@@ -30,6 +30,7 @@ class GaugeResult:
 
     current: float | None
     peak: float | None
+    minimum: float | None
     minutes_until_start: int | None
     minutes_until_stop: int | None
 
@@ -65,7 +66,12 @@ def combine_samples(
 ) -> list[RainSample]:
     """Combine both sources onto a shared time grid, taking the max per slot.
 
-    Slots with no data from either source are treated as dry (0.0 mm/h).
+    Slots with no data from either source are treated as dry (0.0 mm/h),
+    with one exception: if the very first ("now") slot is empty but the next
+    one has data, the first slot takes that next value. Buienradar's feed
+    starts at the *upcoming* 5-minute mark rather than the current one, so
+    without this a Buienradar-only forecast would always report the current
+    slot as dry, even mid-shower.
     Always returns ``window / grid`` samples, in order, starting at the grid
     slot containing ``now``.
     """
@@ -79,16 +85,22 @@ def combine_samples(
         buienalarm or [], grid_start=grid_start, grid=grid, slot_count=slot_count
     )
 
-    combined: list[RainSample] = []
+    values: list[float | None] = []
     for idx in range(slot_count):
         candidates = [
             slots[idx]
             for slots in (buienradar_slots, buienalarm_slots)
             if idx in slots
         ]
-        value = max(candidates) if candidates else 0.0
-        combined.append(RainSample(time=grid_start + idx * grid, mm_per_hour=value))
-    return combined
+        values.append(max(candidates) if candidates else None)
+
+    if len(values) > 1 and values[0] is None and values[1] is not None:
+        values[0] = values[1]
+
+    return [
+        RainSample(time=grid_start + idx * grid, mm_per_hour=value or 0.0)
+        for idx, value in enumerate(values)
+    ]
 
 
 def _char_for_intensity(mm_per_hour: float) -> str:
@@ -121,19 +133,20 @@ def compute_gauges(
     threshold: float = RAIN_THRESHOLD_MM_PER_HOUR,
     grid_minutes: int = SAMPLE_GRID_MINUTES,
 ) -> GaugeResult:
-    """Derive current/peak intensity and start/stop countdowns from samples."""
+    """Derive current/peak/minimum intensity and start/stop countdowns from samples."""
     if not samples:
-        return GaugeResult(None, None, None, None)
+        return GaugeResult(None, None, None, None, None)
 
     current = samples[0].mm_per_hour
     peak = max(sample.mm_per_hour for sample in samples)
+    minimum = min(sample.mm_per_hour for sample in samples)
 
     start_idx = next(
         (i for i, sample in enumerate(samples) if sample.mm_per_hour >= threshold),
         None,
     )
     if start_idx is None:
-        return GaugeResult(current, peak, None, None)
+        return GaugeResult(current, peak, minimum, None, None)
 
     minutes_until_start = start_idx * grid_minutes
     stop_idx = next(
@@ -146,4 +159,4 @@ def compute_gauges(
     )
     minutes_until_stop = stop_idx * grid_minutes if stop_idx is not None else None
 
-    return GaugeResult(current, peak, minutes_until_start, minutes_until_stop)
+    return GaugeResult(current, peak, minimum, minutes_until_start, minutes_until_stop)
