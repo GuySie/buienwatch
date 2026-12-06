@@ -14,11 +14,14 @@ See README.md for the user-facing description, installation, and sensor list.
 There is no linter or build step — this is a plain HA custom component (no `pyproject.toml`, no packaging).
 Validation happens these ways:
 
-- **Unit tests** — `python3 -m pytest tests` (needs only `pytest`). `tests/` covers the pure logic in
-  `helpers.py`/`api.py`; `tests/conftest.py` loads those modules under a stand-in package name
-  (`buienwatch_pure`) and stubs `aiohttp` when it isn't installed, so no Home Assistant install is needed.
-  Runs in CI via `.github/workflows/tests.yml`. Anything that imports `homeassistant.*` (config flow,
-  coordinator, entities) is **not** covered by these tests.
+- **Tests** — `pytest` from the repo root, run in CI via `.github/workflows/tests.yml`. Two layers:
+  - `tests/test_logic.py` covers the pure logic in `helpers.py`/`api.py` and needs only `pytest`;
+    `tests/conftest.py` loads those modules under a stand-in package name (`buienwatch_pure`) and stubs
+    `aiohttp` when it isn't installed.
+  - `tests/test_integration.py` runs the config/options/reconfigure flows, coordinator, entities, unique-ID
+    migration and diagnostics inside a real Home Assistant core, with the two fetch functions patched. It
+    needs `pip install pytest-homeassistant-custom-component` (which pulls in `homeassistant`; use a venv) and
+    is skipped when that isn't installed.
 - **Static/CI validation** — two more GitHub Actions workflows run on every push (`.github/workflows/`):
   `validate-with-hassfest.yaml` (Home Assistant's own manifest/integration structure linter) and
   `validate-hacs.yml` (HACS repository requirements). Both also run on a daily cron, which GitHub
@@ -31,9 +34,9 @@ Validation happens these ways:
   `homeassistant.*` imports (see Architecture below), so their functions (`combine_samples`, `build_bar_graph`,
   `compute_gauges`, `_buienradar_code_to_mm_per_hour`, `_resolve_buienradar_time`) can be exercised directly
   without an HA install or network access. Add a test to `tests/test_logic.py` when changing this logic.
-- **End-to-end verification** requires a real (or dev-container) Home Assistant instance: copy
-  `custom_components/buienwatch/` into its `custom_components/`, restart, and add the integration via the UI.
-  `homeassistant` and `aiohttp` are not installed in this repo's environment.
+- **End-to-end verification** against the real upstream APIs requires a real (or dev-container) Home Assistant
+  instance: copy `custom_components/buienwatch/` into its `custom_components/`, restart, and add the
+  integration via the UI.
 
 ## Architecture
 
@@ -64,13 +67,20 @@ slot 1 into slot 0 when slot 0 has no data from any source and slot 1 does — o
 and never over a real reading (Buienalarm does cover the current slot, so Combined mode is unaffected).
 
 **Entity/sensor layout** (`entity.py`, `sensor.py`, `select.py`): `BuienwatchEntity` is the shared `CoordinatorEntity`
-base, keyed by `entry.entry_id` for `DeviceInfo`. Each tracked entity gets 7 sensors — 5 enabled by default (bar
+base, keyed by `entry.entry_id` for `DeviceInfo`. Entity unique IDs are `<entry_id>_<suffix>`; up to v1.0.1
+they were `<tracked entity id>_<suffix>`, and `_async_migrate_unique_ids()` in `__init__.py` re-keys those on
+setup — keep it. Icons live in `icons.json`, names (sentence case) in `translations/en.json`. Each tracked entity gets 7 sensors — 5 enabled by default (bar
 graph, current/peak intensity, minutes-until-start/stop) and 2 diagnostic raw-sample sensors per source, disabled
 by default (`EntityCategory.DIAGNOSTIC`, `entity_registry_enabled_default = False`), for anyone who wants to build
 custom templates against the raw per-source series (mirrors the old Node-RED `sensor.*.data` habit this
 integration replaces) — plus one `EntityCategory.CONFIG` select entity (`BuienwatchDataSourceSelect`) to choose
 the `DataSourceMode` right from the device page: Buienradar-only, Buienalarm-only, Combined, or one of two
 primary-with-fallback modes (try one source, only query the other if the first errors/is unavailable).
+
+**The tracked entity can be swapped via the reconfigure flow**, also without a reload:
+`coordinator.tracked_entity_id` is a property reading `entry.data` live, and the flow calls
+`async_update_entry()` (new data, unique ID, and title if it was still auto-generated) then aborts with
+`reconfigure_successful`. The update listener then renames the device to match and requests a refresh.
 
 **Options are applied live, never via reload.** Both `CONF_POLL_INTERVAL` and `CONF_DATA_SOURCE` live in
 `entry.options` — so anything that writes options must merge into the existing dict, not replace it (the
@@ -181,14 +191,12 @@ deprecations get 12 months' notice there. State as of the last review:
 - Deliberately not adopted because they'd raise the minimum HA version for no functional gain:
   `async_setup_entry`/`async_unload_entry` returning `None` with `async_unload_platforms_or_raise` (2026.11;
   custom integrations may keep returning bools) and `UpdateFailedUnreachable` (2026.12).
-- Still conventional-but-optional and not done: icon translations (`icons.json`) instead of `_attr_icon`,
-  sentence-case entity names, a diagnostics platform, a reconfigure flow.
 
 ## Known gaps (see git log / commit messages for context)
 
 - Buienalarm's horizon, from one live response (2026-12-06, `radar-nl`): 26 samples at 5-minute spacing,
   starting at the current slot — just enough to cover the 2-hour window. If it's ever shorter (not checked for
   the other radar tiers), "dry" and "short horizon" are indistinguishable in the combined output.
-- The tracked entity's ID is stored in `entry.data` and baked into every unique ID; renaming that
-  `person`/`device_tracker` breaks the entry, and there is no reconfigure flow to repoint it.
+- The tracked entity's ID is stored in `entry.data`; renaming that `person`/`device_tracker` in Home Assistant
+  leaves the entry pointing at the old ID until it's repointed with the reconfigure flow (not automatic).
 - `manifest.json`'s `version` must be bumped by hand to match each release tag.

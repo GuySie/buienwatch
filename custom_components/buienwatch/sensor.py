@@ -63,12 +63,11 @@ class BuienwatchBarGraphSensor(BuienwatchEntity, SensorEntity):
     """Text bar graph of the next 2 hours, for a Text Image complication."""
 
     _attr_translation_key = "bar_graph"
-    _attr_icon = "mdi:chart-bar"
 
     def __init__(self, coordinator: BuienwatchDataUpdateCoordinator) -> None:
         """Initialise the sensor."""
         super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.tracked_entity_id}_bar_graph"
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_bar_graph"
 
     @property
     def native_value(self) -> str:
@@ -98,7 +97,7 @@ class BuienwatchCurrentIntensitySensor(BuienwatchEntity, SensorEntity):
     def __init__(self, coordinator: BuienwatchDataUpdateCoordinator) -> None:
         """Initialise the sensor."""
         super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.tracked_entity_id}_current_intensity"
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_current_intensity"
 
     @property
     def native_value(self) -> float | None:
@@ -118,7 +117,7 @@ class BuienwatchPeakIntensitySensor(BuienwatchEntity, SensorEntity):
     def __init__(self, coordinator: BuienwatchDataUpdateCoordinator) -> None:
         """Initialise the sensor."""
         super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.tracked_entity_id}_peak_intensity"
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_peak_intensity"
 
     @property
     def native_value(self) -> float | None:
@@ -132,12 +131,11 @@ class BuienwatchMinutesUntilStartSensor(BuienwatchEntity, SensorEntity):
     _attr_translation_key = "minutes_until_start"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
-    _attr_icon = "mdi:timer-sand"
 
     def __init__(self, coordinator: BuienwatchDataUpdateCoordinator) -> None:
         """Initialise the sensor."""
         super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.tracked_entity_id}_minutes_until_start"
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_minutes_until_start"
 
     @property
     def native_value(self) -> int | None:
@@ -151,12 +149,11 @@ class BuienwatchMinutesUntilStopSensor(BuienwatchEntity, SensorEntity):
     _attr_translation_key = "minutes_until_stop"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
-    _attr_icon = "mdi:timer-sand"
 
     def __init__(self, coordinator: BuienwatchDataUpdateCoordinator) -> None:
         """Initialise the sensor."""
         super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.tracked_entity_id}_minutes_until_stop"
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_minutes_until_stop"
 
     @property
     def native_value(self) -> int | None:
@@ -184,7 +181,7 @@ class BuienwatchRawSensor(BuienwatchEntity, SensorEntity):
         self._samples_attr = samples_attr
         self._available_attr = available_attr
         self._attr_translation_key = translation_key
-        self._attr_unique_id = f"{coordinator.tracked_entity_id}_{slug}"
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{slug}"
 
     @property
     def native_value(self) -> str:

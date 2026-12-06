@@ -28,13 +28,13 @@ Each configured tracker becomes its own device with:
 - **Forecast** — an 8-character Unicode bar graph (`▁▂▃▄▅▆▇█▓`) covering the
   next 2 hours in 15-minute segments. Drop this sensor's state straight into
   a Text Image complication.
-- **Current Intensity** / **Peak Intensity** — mm/h gauges for right now and
+- **Current intensity** / **Peak intensity** — mm/h gauges for right now and
   the worst point in the forecast window.
-- **Starts In** / **Stops In** — minutes until rain starts/stops, `unknown`
+- **Starts in** / **Stops in** — minutes until rain starts/stops, `unknown`
   when not applicable.
 - Two diagnostic sensors (disabled by default) exposing the raw Buienradar
   and Buienalarm sample series, for building your own templates/automations.
-- **Data Source** — a select entity, right on the device page, to choose:
+- **Data source** — a select entity, right on the device page, to choose:
   - **Buienradar only** / **Buienalarm only** — poll a single source, no fallback.
   - **Buienradar, fall back to Buienalarm** / **Buienalarm, fall back to Buienradar** —
     poll one source; only query the other if the first one errors or is unavailable.
@@ -63,6 +63,11 @@ Settings → Devices & Services → Add Integration → **Buienwatch**, then pic
 the `person` or `device_tracker` entity to follow. Repeat to track additional
 people. The poll interval (default 5 minutes) can be changed afterwards via
 the integration's options.
+
+To follow a different person or tracker with an existing set of sensors, use
+**Reconfigure** on the integration entry — the sensors keep their entity IDs
+and history. **Download diagnostics** on the same entry gives a snapshot for
+bug reports, with the tracked location redacted.
 
 ## Apple Watch complication
 

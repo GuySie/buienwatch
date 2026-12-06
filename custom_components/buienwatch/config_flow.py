@@ -19,6 +19,22 @@ from .const import (
 )
 
 
+def _tracked_entity_schema(default: str | None = None) -> vol.Schema:
+    """Build the form asking which person/device_tracker to follow."""
+    key = (
+        vol.Required(CONF_TRACKED_ENTITY_ID)
+        if default is None
+        else vol.Required(CONF_TRACKED_ENTITY_ID, default=default)
+    )
+    return vol.Schema(
+        {
+            key: selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=["person", "device_tracker"])
+            )
+        }
+    )
+
+
 class BuienwatchConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Buienwatch."""
 
@@ -38,24 +54,54 @@ class BuienwatchConfigFlow(ConfigFlow, domain=DOMAIN):
             # option changes through an update listener rather than reloads.
             self._abort_if_unique_id_configured(reload_on_update=False)
 
-            state = self.hass.states.get(entity_id)
-            friendly_name = state.name if state else entity_id
             return self.async_create_entry(
-                title=f"Rain – {friendly_name}",
+                title=self._title_for(entity_id),
                 data={CONF_TRACKED_ENTITY_ID: entity_id},
             )
 
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_TRACKED_ENTITY_ID): selector.EntitySelector(
-                        selector.EntitySelectorConfig(domain=["person", "device_tracker"])
-                    ),
-                }
-            ),
+            data_schema=_tracked_entity_schema(),
             errors=errors,
         )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Point an existing entry at a different person/device_tracker."""
+        entry = self._get_reconfigure_entry()
+
+        if user_input is not None:
+            entity_id = user_input[CONF_TRACKED_ENTITY_ID]
+            if any(
+                other.unique_id == entity_id and other.entry_id != entry.entry_id
+                for other in self._async_current_entries()
+            ):
+                return self.async_abort(reason="already_configured")
+
+            # Only retitle entries still carrying an auto-generated title.
+            old_title = self._title_for(entry.data[CONF_TRACKED_ENTITY_ID])
+            title = self._title_for(entity_id) if entry.title == old_title else entry.title
+
+            # Deliberately no reload: the update listener applies this live
+            # (and listener + reloading flow helpers is an error in core).
+            self.hass.config_entries.async_update_entry(
+                entry,
+                title=title,
+                unique_id=entity_id,
+                data={**entry.data, CONF_TRACKED_ENTITY_ID: entity_id},
+            )
+            return self.async_abort(reason="reconfigure_successful")
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=_tracked_entity_schema(entry.data[CONF_TRACKED_ENTITY_ID]),
+        )
+
+    def _title_for(self, entity_id: str) -> str:
+        """Return the default entry title for a tracked entity."""
+        state = self.hass.states.get(entity_id)
+        return f"Rain – {state.name if state else entity_id}"
 
     @staticmethod
     @callback

@@ -24,7 +24,6 @@ class BuienwatchDataSourceSelect(BuienwatchEntity, SelectEntity):
     """Select entity to choose Buienradar, Buienalarm, or both, combined."""
 
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:weather-pouring"
     _attr_translation_key = "data_source"
     _attr_options = [mode.value for mode in DataSourceMode]
 
@@ -36,7 +35,7 @@ class BuienwatchDataSourceSelect(BuienwatchEntity, SelectEntity):
         """Initialise the select entity."""
         super().__init__(coordinator)
         self._entry = entry
-        self._attr_unique_id = f"{coordinator.tracked_entity_id}_data_source"
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_data_source"
         # Initialise from persisted options so the correct value shows on startup,
         # without waiting for the coordinator's first refresh.
         self._attr_current_option = entry.options.get(CONF_DATA_SOURCE, DEFAULT_DATA_SOURCE)

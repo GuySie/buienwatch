@@ -9,10 +9,20 @@
         "data_description": {
           "tracked_entity_id": "Buienwatch will follow this entity's current location and forecast rain for it."
         }
+      },
+      "reconfigure": {
+        "title": "Follow a different person or tracker",
+        "data": {
+          "tracked_entity_id": "Person or device tracker"
+        },
+        "data_description": {
+          "tracked_entity_id": "The existing sensors keep their entity IDs and history; they simply start forecasting for this entity's location instead."
+        }
       }
     },
     "abort": {
-      "already_configured": "This person or device tracker is already being watched."
+      "already_configured": "This person or device tracker is already being watched.",
+      "reconfigure_successful": "Buienwatch now follows the selected entity."
     }
   },
   "options": {
@@ -31,7 +41,7 @@
   "entity": {
     "select": {
       "data_source": {
-        "name": "Data Source",
+        "name": "Data source",
         "state": {
           "buienradar": "Buienradar only",
           "buienradar_primary": "Buienradar, fall back to Buienalarm",
@@ -46,22 +56,22 @@
         "name": "Forecast"
       },
       "current_intensity": {
-        "name": "Current Intensity"
+        "name": "Current intensity"
       },
       "peak_intensity": {
-        "name": "Peak Intensity"
+        "name": "Peak intensity"
       },
       "minutes_until_start": {
-        "name": "Starts In"
+        "name": "Starts in"
       },
       "minutes_until_stop": {
-        "name": "Stops In"
+        "name": "Stops in"
       },
       "buienradar_raw": {
-        "name": "Buienradar Raw Data"
+        "name": "Buienradar raw data"
       },
       "buienalarm_raw": {
-        "name": "Buienalarm Raw Data"
+        "name": "Buienalarm raw data"
       }
     }
   }

@@ -56,7 +56,6 @@ class BuienwatchDataUpdateCoordinator(DataUpdateCoordinator[BuienwatchData]):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Initialise the coordinator."""
-        self.tracked_entity_id: str = entry.data[CONF_TRACKED_ENTITY_ID]
         self._entry = entry
         self._session = async_get_clientsession(hass)
         interval_minutes = entry.options.get(
@@ -69,6 +68,15 @@ class BuienwatchDataUpdateCoordinator(DataUpdateCoordinator[BuienwatchData]):
             name=DOMAIN,
             update_interval=timedelta(minutes=interval_minutes),
         )
+
+    @property
+    def tracked_entity_id(self) -> str:
+        """Return the entity being followed.
+
+        Read live from entry data so the reconfigure flow can repoint this
+        entry at another person/tracker without a reload.
+        """
+        return self._entry.data[CONF_TRACKED_ENTITY_ID]
 
     @property
     def data_source_mode(self) -> DataSourceMode:
