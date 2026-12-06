@@ -1,12 +1,13 @@
 {
   "domain": "buienwatch",
   "name": "Buienwatch",
+  "after_dependencies": ["device_tracker", "person", "zone"],
   "categories": ["weather_alerts.forecasts"],
   "codeowners": ["@guysie"],
   "config_flow": true,
   "connectivity": ["cloud"],
   "documentation": "https://github.com/guysie/buienwatch",
-  "integration_type": "device",
+  "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/guysie/buienwatch/issues",
   "version": "1.1.0"

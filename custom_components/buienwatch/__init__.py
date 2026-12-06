@@ -49,6 +49,19 @@ async def _async_migrate_unique_ids(
     """
     old_prefix = f"{entry.data[CONF_TRACKED_ENTITY_ID]}_"
     new_prefix = f"{entry.entry_id}_"
+    registry = er.async_get(hass)
+
+    # After a downgrade to <=1.0.1 and back, old- and new-style entries exist
+    # side by side. Renaming onto a taken unique ID raises and would fail
+    # setup for good, so drop the old-style duplicate first; the new-style
+    # entry is the one carrying the entity ID and history from before.
+    for entity_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        unique_id = entity_entry.unique_id
+        if unique_id.startswith(new_prefix) or not unique_id.startswith(old_prefix):
+            continue
+        target = new_prefix + unique_id[len(old_prefix) :]
+        if registry.async_get_entity_id(entity_entry.domain, DOMAIN, target):
+            registry.async_remove(entity_entry.entity_id)
 
     @callback
     def _migrate(entity_entry: er.RegistryEntry) -> dict[str, str] | None:

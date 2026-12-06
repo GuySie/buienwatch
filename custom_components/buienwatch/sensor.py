@@ -36,14 +36,14 @@ async def async_setup_entry(
                 slug="buienradar_raw",
                 translation_key="buienradar_raw",
                 samples_attr="buienradar_samples",
-                available_attr="buienradar_available",
+                queried_attr="buienradar_queried",
             ),
             BuienwatchRawSensor(
                 coordinator,
                 slug="buienalarm_raw",
                 translation_key="buienalarm_raw",
                 samples_attr="buienalarm_samples",
-                available_attr="buienalarm_available",
+                queried_attr="buienalarm_queried",
             ),
         ]
     )
@@ -168,6 +168,8 @@ class BuienwatchRawSensor(BuienwatchEntity, SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["ok", "failed", "not_queried"]
     # Two hours of samples, rewritten on every poll — keep it out of the database.
     _unrecorded_attributes = frozenset({"samples"})
 
@@ -178,19 +180,26 @@ class BuienwatchRawSensor(BuienwatchEntity, SensorEntity):
         slug: str,
         translation_key: str,
         samples_attr: str,
-        available_attr: str,
+        queried_attr: str,
     ) -> None:
         """Initialise the sensor."""
         super().__init__(coordinator)
         self._samples_attr = samples_attr
-        self._available_attr = available_attr
+        self._queried_attr = queried_attr
         self._attr_translation_key = translation_key
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{slug}"
 
     @property
     def native_value(self) -> str:
-        """Return whether this source's most recent fetch succeeded."""
-        return "ok" if getattr(self.coordinator.data, self._available_attr) else "unavailable"
+        """Return how this source's part of the most recent update went.
+
+        "not_queried" covers a source the current mode doesn't use, and a
+        fallback source whose primary answered.
+        """
+        data = self.coordinator.data
+        if getattr(data, self._samples_attr) is not None:
+            return "ok"
+        return "failed" if getattr(data, self._queried_attr) else "not_queried"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

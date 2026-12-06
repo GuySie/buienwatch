@@ -9,6 +9,8 @@ import asyncio
 from buienwatch_pure.api import (
     BuienwatchParseError,
     RainSample,
+    _parse_buienalarm,
+    _parse_buienradar,
     async_fetch_buienalarm,
     _buienradar_code_to_mm_per_hour,
     _resolve_buienradar_time,
@@ -139,7 +141,8 @@ def test_buienradar_code_conversion():
     assert _buienradar_code_to_mm_per_hour(77) == pytest.approx(0.1)
     assert _buienradar_code_to_mm_per_hour(109) == pytest.approx(1.0)
     assert _buienradar_code_to_mm_per_hour(141) == pytest.approx(10.0)
-    assert _buienradar_code_to_mm_per_hour(0) < 0.001
+    assert _buienradar_code_to_mm_per_hour(0) == 0.0  # Buienradar's "dry"
+    assert 0 < _buienradar_code_to_mm_per_hour(1) < 0.001
 
 
 def test_buienradar_time_same_day():
@@ -213,5 +216,80 @@ class _FakeSession:
 
 
 def test_buienalarm_invalid_json_is_a_parse_error():
+    # A private loop: asyncio.run() would tear down the one other tests share.
+    loop = asyncio.new_event_loop()
+    try:
+        with pytest.raises(BuienwatchParseError):
+            loop.run_until_complete(async_fetch_buienalarm(_FakeSession(), 52.37, 4.89))
+    finally:
+        loop.close()
+
+
+def test_parse_buienradar_skips_malformed_lines():
+    now = datetime(2026, 12, 6, 18, 32, tzinfo=AMS)
+    text = "000|18:35\n\ngarbage\nabc|18:40\n077|24:00\n109|18:45\r\n141|18:5x\n"
+    samples = _parse_buienradar(text, now=now)
+    assert [(s.time.hour, s.time.minute, round(s.mm_per_hour, 3)) for s in samples] == [
+        (18, 35, 0.0),
+        (18, 45, 1.0),
+    ]
+    assert _parse_buienradar("Not found: location must be inside ...", now=now) == []
+
+
+def _feed(start_utc, lines=24):
+    """A Buienradar-style feed: HH:MM in Dutch local time, 5 minutes apart."""
+    instants = [start_utc + timedelta(minutes=5 * i) for i in range(lines)]
+    text = "\n".join(f"109|{t.astimezone(AMS):%H:%M}" for t in instants)
+    return instants, text
+
+
+@pytest.mark.parametrize(
+    ("first_poll", "polls"),
+    [
+        (datetime(2026, 10, 24, 22, 0, tzinfo=timezone.utc), 5 * 60),  # clocks go back
+        (datetime(2026, 3, 28, 23, 0, tzinfo=timezone.utc), 4 * 60),  # clocks go forward
+        (datetime(2026, 12, 6, 21, 0, tzinfo=timezone.utc), 4 * 60),  # ordinary midnight
+    ],
+)
+def test_whole_feed_resolves_at_every_minute(first_poll, polls):
+    """Every reading of every feed resolves to the instant it was written for."""
+    for minute in range(polls):
+        now = first_poll + timedelta(minutes=minute)
+        # The feed starts at the upcoming 5-minute mark.
+        start = now.replace(second=0) + timedelta(minutes=5 - now.minute % 5)
+        instants, text = _feed(start)
+        samples = _parse_buienradar(text, now=now.astimezone(AMS))
+        assert [s.time.astimezone(timezone.utc) for s in samples] == instants, now
+
+
+def test_parse_buienalarm():
+    payload = {
+        "summary": {"source": "radar-nl"},
+        "data": [
+            {"timestamp": 1796579700, "precipitationrate": 0.4},
+            {"timestamp": 1796580000, "precipitationrate": None},
+        ],
+    }
+    samples = _parse_buienalarm(payload)
+    assert [s.mm_per_hour for s in samples] == [0.4, 0.0]
+    assert samples[0].time == datetime(2026, 12, 6, 17, 55, tzinfo=timezone.utc)
+    assert samples[0].radar_source == "radar-nl"
+    assert _parse_buienalarm({"summary": None, "data": []}) == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        {"summary": {}},
+        {"data": [{"precipitationrate": 1.0}]},
+        {"data": [{"timestamp": 10**20, "precipitationrate": 1.0}]},
+        {"data": [{"timestamp": "soon", "precipitationrate": 1.0}]},
+        {"data": [{"timestamp": 1796579700, "precipitationrate": "wet"}]},
+        {"data": 5},
+    ],
+)
+def test_parse_buienalarm_rejects_unexpected_shapes(payload):
     with pytest.raises(BuienwatchParseError):
-        asyncio.run(async_fetch_buienalarm(_FakeSession(), 52.37, 4.89))
+        _parse_buienalarm(payload)

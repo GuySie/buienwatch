@@ -34,6 +34,8 @@ Each configured tracker becomes its own device with:
   when not applicable.
 - Two diagnostic sensors (disabled by default) exposing the raw Buienradar
   and Buienalarm sample series, for building your own templates/automations.
+  Their state says how that source did on the last update: `ok`, `failed`,
+  or `not_queried` (the current mode didn't need it).
 - **Data source** — a select entity, right on the device page, to choose:
   - **Buienradar only** / **Buienalarm only** — poll a single source, no fallback.
   - **Buienradar, fall back to Buienalarm** / **Buienalarm, fall back to Buienradar** —
@@ -62,7 +64,9 @@ Copy `custom_components/buienwatch` into your Home Assistant config's
 Settings → Devices & Services → Add Integration → **Buienwatch**, then pick
 the `person` or `device_tracker` entity to follow. Repeat to track additional
 people. The poll interval (default 5 minutes) can be changed afterwards via
-the integration's options.
+the integration's options, which also offer the data source — handy if the
+integration can't start with the current one (for instance Buienradar only,
+while abroad).
 
 To follow a different person or tracker with an existing set of sensors, use
 **Reconfigure** on the integration entry — the sensors keep their entity IDs

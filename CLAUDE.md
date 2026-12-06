@@ -57,9 +57,13 @@ that's what makes them testable without a full HA install (see Commands above).
 **Two independently-cadenced sources, reconciled onto one grid.** Buienradar returns bare `"XXX|HH:MM"` lines
 (code 000-255, converted via `10 ** ((code-109)/32)` to mm/h) with no date — `_resolve_buienradar_time()` in
 `api.py` resolves these against Europe/Amsterdam local time specifically (`zoneinfo.ZoneInfo`, not the host's
-system timezone, which is often UTC in Docker deployments and would otherwise misalign samples by 1-2 hours),
-picking the first occurrence of that wall-clock time from 30 minutes before now — compared in UTC, so the
-repeated 02:xx hour when the clocks go back resolves correctly.
+system timezone, which is often UTC in Docker deployments and would otherwise misalign samples by 1-2 hours).
+Only the feed's first line is anchored to "now" (first occurrence of that wall-clock time from 30 minutes
+before now); every later line is the first occurrence at or after its predecessor
+(`_resolve_buienradar_times()`), with all comparisons and arithmetic in UTC. Feed order is the only thing
+that tells the two 02:xx hours apart on the night the clocks go back — resolving lines independently, or
+doing `now - timedelta` on a zone-aware local time, both got this wrong; `test_whole_feed_resolves_at_every_minute`
+guards it. Code `000` is Buienradar's "dry" and maps to exactly `0.0`, not the formula's 0.0004 mm/h.
 Buienalarm returns JSON with Unix timestamps already in mm/h. `combine_samples()` in `helpers.py` snaps both
 source's samples onto a shared 5-minute UTC-normalized grid and takes the **max** value per slot where both have
 data — this is a deliberate design choice (worst-case/cautious forecast), not an average or fallback chain.
@@ -75,16 +79,26 @@ base, keyed by `entry.entry_id` for `DeviceInfo`. Entity unique IDs are `<entry_
 they were `<tracked entity id>_<suffix>`, and `_async_migrate_unique_ids()` in `__init__.py` re-keys those on
 setup — keep it. Icons live in `icons.json`, names (sentence case) in `translations/en.json`. Each tracked entity gets 7 sensors — 5 enabled by default (bar
 graph, current/peak intensity, minutes-until-start/stop) and 2 diagnostic raw-sample sensors per source, disabled
-by default (`EntityCategory.DIAGNOSTIC`, `entity_registry_enabled_default = False`), for anyone who wants to build
+by default (`EntityCategory.DIAGNOSTIC`, `entity_registry_enabled_default = False`; an enum sensor whose state is
+`ok`/`failed`/`not_queried` — never the literal `unavailable`, which Home Assistant reserves), for anyone who wants to build
 custom templates against the raw per-source series (mirrors the old Node-RED `sensor.*.data` habit this
 integration replaces) — plus one `EntityCategory.CONFIG` select entity (`BuienwatchDataSourceSelect`) to choose
 the `DataSourceMode` right from the device page: Buienradar-only, Buienalarm-only, Combined, or one of two
-primary-with-fallback modes (try one source, only query the other if the first errors/is unavailable).
+primary-with-fallback modes (try one source, only query the other if the first errors/is unavailable). The
+select overrides `available` to stay usable when a refresh fails, and the options flow offers the same setting,
+because a failing source is exactly when it needs changing — and after a restart in that state no entities
+exist at all (first refresh fails → setup retry), leaving the options flow as the only way in.
 
 **The tracked entity can be swapped via the reconfigure flow**, also without a reload:
 `coordinator.tracked_entity_id` is a property reading `entry.data` live, and the flow calls
 `async_update_entry()` (new data, unique ID, and title if it was still auto-generated) then aborts with
-`reconfigure_successful`. The update listener then renames the device to match and requests a refresh.
+`reconfigure_successful`. The update listener then renames the device to match and requests a refresh; if
+the entry isn't loaded (no listener running), the flow schedules a reload instead. Both flows refuse an entity
+with no resolvable location (`no_location`).
+
+**Coordinates are private.** Request URLs carry the tracked person's position, so `api.py` never puts
+`str(err)` of a transport error into a message (some aiohttp errors include the URL), and diagnostics redact
+latitude/longitude. Keep it that way when adding logging.
 
 **Options are applied live, never via reload.** Both `CONF_POLL_INTERVAL` and `CONF_DATA_SOURCE` live in
 `entry.options` — so anything that writes options must merge into the existing dict, not replace it (the
@@ -95,10 +109,10 @@ unavailable, which defeats the point of a device-page select for something meant
 - The poll interval is still cached once at coordinator `__init__` (as a `DataUpdateCoordinator` constructor arg),
   but `__init__.py`'s options-update listener patches `coordinator.update_interval` directly in place, which
   `DataUpdateCoordinator` re-reads when it reschedules its next refresh — no reload needed there either.
-- `select.py`'s `async_select_option()` persists the new mode via `hass.config_entries.async_update_entry()` *and*
-  calls `coordinator.async_request_refresh()` immediately, so switching source doesn't wait for the next scheduled
-  poll. This mirrors the pattern in the sibling `ha-tuneshine` repo's `select.py` (source media player selection) —
-  check that file if extending this further.
+- `select.py`'s `async_select_option()` persists the new mode via `hass.config_entries.async_update_entry()`;
+  that fires the update listener in `__init__.py`, which requests the refresh that applies it immediately.
+  Don't also request one from the select — the second request queues behind the first and costs an extra
+  upstream fetch ten seconds later.
 
 **Fetch strategy is mode-dependent** (`coordinator._fetch_for_mode()`), and only Combined mode fetches both sources
 unconditionally. `_safe_fetch()` wraps a single source's fetch and turns any `BuienwatchApiError`/unexpected
@@ -114,8 +128,8 @@ outside NL/BE fails Buienradar on every poll, which would otherwise flood the lo
   `_fetch_with_fallback(buienalarm, buienradar, ...)` and swaps the returned `(primary, fallback)` pair back into
   `(buienradar, buienalarm)` order before returning — get this swap wrong and the samples end up attributed to the
   wrong source's sensor/attributes.
-`_async_update_data()` raises `UpdateFailed` only when *both* `buienradar_samples` and `buienalarm_samples` end up
-`None` — which happens either because a single/fallback mode's only available source(s) all failed, or (Combined
+`_async_update_data()` raises `UpdateFailed` when the tracked entity is missing/unavailable or has no resolvable
+location, or when *both* `buienradar_samples` and `buienalarm_samples` end up `None` — which happens either because a single/fallback mode's only available source(s) all failed, or (Combined
 only) both sources failed independently.
 
 ## Geographic coverage (spotchecked 2026-08-01, live upstream behavior)

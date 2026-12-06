@@ -10,12 +10,19 @@ permissions:
 jobs:
   pytest:
     runs-on: "ubuntu-latest"
+    strategy:
+      fail-fast: false
+      matrix:
+        # pip picks the newest Home Assistant each Python can run, so the
+        # older Python doubles as a test against an older core.
+        python-version: ["3.13", "3.14"]
     steps:
       - uses: "actions/checkout@v4"
       - uses: "actions/setup-python@v5"
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
       # Pulls in a matching Home Assistant core, so tests/test_integration.py
       # runs the config flow, coordinator and entities for real.
       - run: pip install pytest-homeassistant-custom-component
+      - run: pip list | grep -i -E "^homeassistant |pytest-homeassistant"
       - run: pytest

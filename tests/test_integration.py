@@ -11,14 +11,21 @@ import pytest
 
 pytest.importorskip("pytest_homeassistant_custom_component")
 
-from homeassistant.config_entries import SOURCE_USER  # noqa: E402
+from homeassistant.config_entries import SOURCE_USER, ConfigEntryState  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.data_entry_flow import FlowResultType  # noqa: E402
 from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: E402
 from homeassistant.util import dt as dt_util  # noqa: E402
-from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+from pytest_homeassistant_custom_component.common import (  # noqa: E402
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
-from custom_components.buienwatch.api import BuienwatchConnectionError, RainSample  # noqa: E402
+from custom_components.buienwatch.api import (  # noqa: E402
+    BuienwatchConnectionError,
+    BuienwatchParseError,
+    RainSample,
+)
 from custom_components.buienwatch.const import DOMAIN  # noqa: E402
 from custom_components.buienwatch.diagnostics import (  # noqa: E402
     async_get_config_entry_diagnostics,
@@ -39,8 +46,13 @@ def rain(value: float, *, radar_source: str | None = None) -> list[RainSample]:
 
 
 @pytest.fixture(autouse=True)
-def _enable_custom_integrations(enable_custom_integrations):
-    """Let Home Assistant load custom_components/buienwatch."""
+def _enable_custom_integrations(enable_custom_integrations, freezer):
+    """Let Home Assistant load custom_components/buienwatch, at a fixed time.
+
+    Mid-slot, so building samples and combining them can't straddle a
+    5-minute boundary.
+    """
+    freezer.move_to("2026-12-06 12:02:00+00:00")
 
 
 @pytest.fixture
@@ -156,6 +168,7 @@ async def test_options_flow_keeps_data_source(hass, located, buienradar, buienal
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    # The data source field defaults to what was already stored.
     assert entry.options == {"data_source": "buienalarm", "poll_interval": 10}
     assert isinstance(entry.options["poll_interval"], int)
     assert entry.runtime_data.update_interval == timedelta(minutes=10)
@@ -266,6 +279,22 @@ async def test_in_zones_fallback(hass, buienradar, buienalarm):
     assert buienradar.await_args.args[1:] == (51.5, 4.5)
 
 
+async def test_user_flow_refuses_entity_without_location(hass, buienradar, buienalarm):
+    hass.states.async_set(PERSON, "not_home", {"friendly_name": "Guy"})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"tracked_entity_id": PERSON}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "no_location"}
+
+    hass.states.async_set(PERSON, "not_home", {"latitude": 52.37, "longitude": 4.89})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"tracked_entity_id": PERSON}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
 async def test_no_location_fails_setup(hass, buienradar, buienalarm):
     hass.states.async_set(PERSON, "not_home", {"friendly_name": "Guy"})
     entry = MockConfigEntry(domain=DOMAIN, unique_id=PERSON, data={"tracked_entity_id": PERSON})
@@ -306,4 +335,199 @@ async def test_raw_sensor_samples_are_not_recorded(hass, located, buienradar, bu
     assert len(state.attributes["samples"]) == 24
     assert state.attributes["radar_source"] == "radar-nl"
     entity = hass.data["entity_components"]["sensor"].get_entity(entity_id)
-    assert "samples" in entity._unrecorded_attributes
+    # The set the recorder actually consults, not just the class attribute.
+    assert "samples" in entity._Entity__combined_unrecorded_attributes
+    assert "radar_source" not in entity._Entity__combined_unrecorded_attributes
+
+
+async def enable_raw_sensors(hass, entry):
+    registry = er.async_get(hass)
+    ids = {}
+    for source in ("buienradar", "buienalarm"):
+        ids[source] = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{source}_raw")
+        registry.async_update_entity(ids[source], disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    return ids
+
+
+@pytest.mark.parametrize(
+    ("mode", "radar_fails", "alarm_fails", "radar_state", "alarm_state", "graph"),
+    [
+        ("buienradar", False, False, "ok", "not_queried", "▅"),
+        ("buienalarm", False, False, "not_queried", "ok", "▇"),
+        ("combined", False, False, "ok", "ok", "▇"),
+        ("combined", True, False, "failed", "ok", "▇"),
+        ("buienradar_primary", False, False, "ok", "not_queried", "▅"),
+        ("buienradar_primary", True, False, "failed", "ok", "▇"),
+        ("buienalarm_primary", False, False, "not_queried", "ok", "▇"),
+        ("buienalarm_primary", False, True, "ok", "failed", "▅"),
+    ],
+)
+async def test_modes_attribute_samples_to_the_right_source(
+    hass, located, buienradar, buienalarm, mode, radar_fails, alarm_fails,
+    radar_state, alarm_state, graph,
+):
+    buienradar.return_value = rain(1.0)  # ▅
+    buienalarm.return_value = rain(3.0, radar_source="radar-nl")  # ▇
+    entry = await setup_entry(hass, options={"data_source": mode})
+    if radar_fails:
+        buienradar.side_effect = BuienwatchParseError("HTTP 404")
+    if alarm_fails:
+        buienalarm.side_effect = BuienwatchConnectionError("down")
+    ids = await enable_raw_sensors(hass, entry)
+
+    radar, alarm = hass.states.get(ids["buienradar"]), hass.states.get(ids["buienalarm"])
+    assert (radar.state, alarm.state) == (radar_state, alarm_state)
+    assert hass.states.get("sensor.rain_guy_forecast").state == graph * 8
+    if radar_state == "ok":
+        assert radar.attributes["samples"][0]["mm_per_hour"] == 1.0
+        assert radar.attributes["radar_source"] is None
+    else:
+        assert radar.attributes["samples"] is None
+    if alarm_state == "ok":
+        assert alarm.attributes["samples"][0]["mm_per_hour"] == 3.0
+        assert alarm.attributes["radar_source"] == "radar-nl"
+    else:
+        assert alarm.attributes["samples"] is None
+
+
+async def test_select_stays_usable_when_the_source_fails(hass, located, buienradar, buienalarm):
+    entry = await setup_entry(hass, options={"data_source": "buienradar"})
+    buienradar.side_effect = BuienwatchParseError("HTTP 404")  # e.g. now abroad
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.rain_guy_forecast").state == "unavailable"
+    assert hass.states.get("select.rain_guy_data_source").state == "buienradar"
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": "select.rain_guy_data_source", "option": "buienalarm"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert entry.options["data_source"] == "buienalarm"
+    assert hass.states.get("sensor.rain_guy_forecast").state == "▁" * 8
+
+
+async def test_options_flow_recovers_entry_that_cannot_set_up(
+    hass, located, buienradar, buienalarm
+):
+    buienradar.side_effect = BuienwatchParseError("HTTP 404")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Rain – Guy",
+        unique_id=PERSON,
+        data={"tracked_entity_id": PERSON},
+        options={"data_source": "buienradar"},
+    )
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"poll_interval": 5, "data_source": "buienalarm"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {"data_source": "buienalarm", "poll_interval": 5}
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_select_change_fetches_once(hass, located, buienradar, buienalarm, freezer):
+    await setup_entry(hass)
+    buienalarm.reset_mock()
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": "select.rain_guy_data_source", "option": "buienalarm"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    # Past the refresh debouncer's cooldown, where a queued second request would run.
+    freezer.tick(timedelta(seconds=30))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert buienalarm.await_count == 1
+
+
+async def test_migration_survives_old_and_new_ids_side_by_side(
+    hass, located, buienradar, buienalarm
+):
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Rain – Guy", unique_id=PERSON, data={"tracked_entity_id": PERSON}
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    kept = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{entry.entry_id}_bar_graph", config_entry=entry,
+        suggested_object_id="rain_guy_forecast",
+    )
+    stale = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{PERSON}_bar_graph", config_entry=entry,
+        suggested_object_id="rain_guy_forecast_2",
+    )
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert registry.async_get(stale.entity_id) is None
+    assert registry.async_get(kept.entity_id).unique_id == f"{entry.entry_id}_bar_graph"
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 8
+
+
+async def test_reconfigure_when_old_entity_is_gone(hass, located, buienradar, buienalarm):
+    hass.states.async_remove(PERSON)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Rain – Guy", unique_id=PERSON, data={"tracked_entity_id": PERSON}
+    )
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"tracked_entity_id": TRACKER}
+    )
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.title == "Rain – Phone"
+    assert entry.state is ConfigEntryState.LOADED
+    assert buienradar.await_args.args[1:] == (51.92, 4.48)
+
+
+async def test_reconfigure_keeps_a_custom_title(hass, located, buienradar, buienalarm):
+    entry = await setup_entry(hass)
+    hass.config_entries.async_update_entry(entry, title="Regen")
+    await hass.async_block_till_done()
+    result = await entry.start_reconfigure_flow(hass)
+    await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"tracked_entity_id": TRACKER}
+    )
+    assert entry.title == "Regen"
+
+
+async def test_update_failure_then_recovery(hass, located, buienradar, buienalarm):
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    hass.states.async_set(PERSON, "unavailable")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.rain_guy_forecast").state == "unavailable"
+
+    hass.states.async_set(PERSON, "home", {"latitude": 52.37, "longitude": 4.89})
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.rain_guy_forecast").state == "▁" * 8
+
+
+async def test_device_is_a_service(hass, located, buienradar, buienalarm):
+    entry = await setup_entry(hass)
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    assert device.entry_type is dr.DeviceEntryType.SERVICE

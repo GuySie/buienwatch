@@ -60,37 +60,106 @@ def _cachebuster() -> str:
 
 
 def _buienradar_code_to_mm_per_hour(code: int) -> float:
-    """Convert a Buienradar 0-255 log-scale code to mm/h."""
+    """Convert a Buienradar 0-255 log-scale code to mm/h.
+
+    Code 0 is Buienradar's "dry" and maps to exactly 0.0 — the formula alone
+    would give 0.0004 mm/h, leaving intensity sensors never quite at zero.
+    """
+    if code <= 0:
+        return 0.0
     return 10 ** ((code - 109) / 32)
 
 
-def _resolve_buienradar_time(hour: int, minute: int, *, now: datetime) -> datetime:
-    """Resolve a bare HH:MM reading (Dutch local time) to a full datetime near ``now``.
+def _first_occurrence(hour: int, minute: int, *, not_before: datetime) -> datetime:
+    """Return the first time the Dutch wall clock reads HH:MM at/after ``not_before``.
 
-    Buienradar's plain-text feed carries no date, only a time-of-day in
-    Europe/Amsterdam local time. ``now`` must already be in that timezone.
-    Readings run forward from "now", so the reading is the first moment that
-    wall-clock time occurs from half an hour before ``now`` onwards (the slack
-    must stay under the hour that repeats when the clocks go back) — which lands
-    on tomorrow for a just-after-midnight reading seen late in the evening,
-    and on the second 02:xx of the night the clocks go back when the first
-    one has already passed.
+    Considers both passes of the repeated hour on the night the clocks go
+    back, and compares in UTC — same-timezone datetimes compare by wall
+    clock, which is exactly what's ambiguous there.
     """
-    earliest = now.astimezone(timezone.utc) - timedelta(minutes=30)
-    candidates = [
-        (now + timedelta(days=days)).replace(
-            hour=hour, minute=minute, second=0, microsecond=0, fold=fold
-        )
-        for days in (0, 1)
-        for fold in (0, 1)
-    ]
-    # Compare in UTC: same-timezone datetimes compare by wall clock, which is
-    # exactly what's ambiguous here.
-    candidates.sort(key=lambda candidate: candidate.astimezone(timezone.utc))
+    local = not_before.astimezone(_BUIENRADAR_TZ)
+    earliest = not_before.astimezone(timezone.utc)
+    candidates = sorted(
+        (
+            (local + timedelta(days=days)).replace(
+                hour=hour, minute=minute, second=0, microsecond=0, fold=fold
+            )
+            for days in (0, 1)
+            for fold in (0, 1)
+        ),
+        key=lambda candidate: candidate.astimezone(timezone.utc),
+    )
     for candidate in candidates:
         if candidate.astimezone(timezone.utc) >= earliest:
             return candidate
     return candidates[-1]  # pragma: no cover - tomorrow is always late enough
+
+
+def _resolve_buienradar_time(hour: int, minute: int, *, now: datetime) -> datetime:
+    """Resolve the feed's first bare HH:MM reading to a full datetime near ``now``.
+
+    Buienradar's plain-text feed carries no date, only a time-of-day in
+    Europe/Amsterdam local time. Readings run forward from "now", so the
+    first one is the first moment that wall-clock time occurs from half an
+    hour before ``now`` onwards — which lands on tomorrow for a
+    just-after-midnight reading seen late in the evening.
+    """
+    # Subtract in UTC: arithmetic on a zone-aware local time moves the wall
+    # clock, which is off by an hour across a clock change.
+    not_before = now.astimezone(timezone.utc) - timedelta(minutes=30)
+    return _first_occurrence(hour, minute, not_before=not_before)
+
+
+def _resolve_buienradar_times(
+    readings: list[tuple[int, int]], *, now: datetime
+) -> list[datetime]:
+    """Resolve a whole feed's HH:MM readings, in feed order.
+
+    Only the first reading is anchored to ``now``; each later one is the
+    first occurrence at or after its predecessor. That ordering is what tells
+    the two 02:xx hours apart on the night the clocks go back, when one feed
+    contains both.
+    """
+    resolved: list[datetime] = []
+    for hour, minute in readings:
+        if resolved:
+            resolved.append(_first_occurrence(hour, minute, not_before=resolved[-1]))
+        else:
+            resolved.append(_resolve_buienradar_time(hour, minute, now=now))
+    return resolved
+
+
+def _parse_buienradar(text: str, *, now: datetime) -> list[RainSample]:
+    """Parse Buienradar's ``XXX|HH:MM`` lines into samples, skipping malformed ones."""
+    codes: list[int] = []
+    readings: list[tuple[int, int]] = []
+    for line in text.splitlines():
+        code_str, separator, time_str = line.strip().partition("|")
+        if not separator:
+            continue
+        try:
+            code = int(code_str[:3])
+            hour, minute = (int(part) for part in time_str.strip().split(":"))
+        except ValueError:
+            continue
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            continue
+        codes.append(code)
+        readings.append((hour, minute))
+
+    return [
+        RainSample(time=time, mm_per_hour=_buienradar_code_to_mm_per_hour(code))
+        for code, time in zip(codes, _resolve_buienradar_times(readings, now=now))
+    ]
+
+
+def _describe(err: Exception) -> str:
+    """Describe a transport error without its text.
+
+    Some aiohttp errors (e.g. TooManyRedirects) include the request URL in
+    ``str(err)``, and the URL carries the tracked person's coordinates.
+    """
+    return type(err).__name__
 
 
 async def async_fetch_buienradar(
@@ -108,30 +177,33 @@ async def async_fetch_buienradar(
     except TimeoutError as err:
         raise BuienwatchConnectionError("Timed out contacting Buienradar") from err
     except aiohttp.ClientError as err:
-        raise BuienwatchConnectionError(f"Error contacting Buienradar: {err}") from err
+        raise BuienwatchConnectionError(
+            f"Error contacting Buienradar: {_describe(err)}"
+        ) from err
 
-    now = datetime.now(_BUIENRADAR_TZ)
-    samples: list[RainSample] = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or "|" not in line:
-            continue
-        code_str, _, time_str = line.partition("|")
-        try:
-            code = int(code_str[:3])
-            hour, minute = (int(part) for part in time_str.strip().split(":"))
-        except ValueError:
-            continue
-        samples.append(
-            RainSample(
-                time=_resolve_buienradar_time(hour, minute, now=now),
-                mm_per_hour=_buienradar_code_to_mm_per_hour(code),
-            )
-        )
-
+    samples = _parse_buienradar(text, now=datetime.now(_BUIENRADAR_TZ))
     if not samples:
         raise BuienwatchParseError("Buienradar response contained no readings")
     return samples
+
+
+def _parse_buienalarm(payload: object) -> list[RainSample]:
+    """Parse Buienalarm's JSON payload into samples."""
+    try:
+        radar_source = (payload.get("summary") or {}).get("source")
+        return [
+            RainSample(
+                time=datetime.fromtimestamp(item["timestamp"], tz=timezone.utc),
+                # An explicit null rate means "no precipitation", not garbage.
+                mm_per_hour=float(item.get("precipitationrate") or 0.0),
+                radar_source=radar_source,
+            )
+            for item in payload["data"]
+        ]
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, OSError) as err:
+        raise BuienwatchParseError(
+            f"Could not parse Buienalarm response: {type(err).__name__}"
+        ) from err
 
 
 async def async_fetch_buienalarm(
@@ -147,26 +219,15 @@ async def async_fetch_buienalarm(
                 )
             payload = await response.json(content_type=None)
     except ValueError as err:
-        raise BuienwatchParseError(f"Buienalarm returned invalid JSON: {err}") from err
+        raise BuienwatchParseError("Buienalarm returned invalid JSON") from err
     except TimeoutError as err:
         raise BuienwatchConnectionError("Timed out contacting Buienalarm") from err
     except aiohttp.ClientError as err:
-        raise BuienwatchConnectionError(f"Error contacting Buienalarm: {err}") from err
+        raise BuienwatchConnectionError(
+            f"Error contacting Buienalarm: {_describe(err)}"
+        ) from err
 
-    try:
-        timeseries = payload["data"]
-        radar_source = payload.get("summary", {}).get("source")
-        samples = [
-            RainSample(
-                time=datetime.fromtimestamp(item["timestamp"], tz=timezone.utc),
-                mm_per_hour=float(item.get("precipitationrate", 0.0)),
-                radar_source=radar_source,
-            )
-            for item in timeseries
-        ]
-    except (KeyError, TypeError, ValueError) as err:
-        raise BuienwatchParseError(f"Could not parse Buienalarm response: {err}") from err
-
+    samples = _parse_buienalarm(payload)
     if not samples:
         raise BuienwatchParseError("Buienalarm response contained no readings")
     return samples

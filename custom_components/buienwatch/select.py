@@ -38,6 +38,16 @@ class BuienwatchDataSourceSelect(BuienwatchEntity, SelectEntity):
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_data_source"
 
     @property
+    def available(self) -> bool:
+        """Stay usable when a refresh fails.
+
+        A failed refresh is exactly when someone needs this — e.g. to switch
+        away from Buienradar-only while outside its coverage — and the value
+        comes from the entry's options, not from fetched data.
+        """
+        return True
+
+    @property
     def current_option(self) -> str:
         """Return the mode straight from the entry's options, the one source of truth."""
         return self.coordinator.data_source_mode.value
@@ -47,8 +57,6 @@ class BuienwatchDataSourceSelect(BuienwatchEntity, SelectEntity):
         new_options = {**self._entry.options, CONF_DATA_SOURCE: DataSourceMode(option)}
         self.hass.config_entries.async_update_entry(self._entry, options=new_options)
         self.async_write_ha_state()
-
-        # The coordinator reads the mode live on every poll — request one now
-        # so the change is reflected immediately instead of on the next
-        # scheduled interval.
-        await self.coordinator.async_request_refresh()
+        # The entry's update listener requests the refresh that makes the
+        # new mode take effect right away; asking again here would queue a
+        # second upstream fetch.

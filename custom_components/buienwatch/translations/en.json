@@ -23,6 +23,9 @@
     "abort": {
       "already_configured": "This person or device tracker is already being watched.",
       "reconfigure_successful": "Buienwatch now follows the selected entity."
+    },
+    "error": {
+      "no_location": "This entity has no location right now (no coordinates and not in a known zone). Pick another one, or try again once it has one."
     }
   },
   "options": {
@@ -30,10 +33,12 @@
       "init": {
         "title": "Buienwatch options",
         "data": {
-          "poll_interval": "Poll interval"
+          "poll_interval": "Poll interval",
+          "data_source": "Data source"
         },
         "data_description": {
-          "poll_interval": "How often to re-fetch Buienradar and Buienalarm for this location."
+          "poll_interval": "How often to re-fetch Buienradar and Buienalarm for this location.",
+          "data_source": "Which source(s) to poll. Same setting as the Data source entity on the device page."
         }
       }
     }
@@ -68,10 +73,31 @@
         "name": "Stops in"
       },
       "buienradar_raw": {
-        "name": "Buienradar raw data"
+        "name": "Buienradar raw data",
+        "state": {
+          "ok": "OK",
+          "failed": "Failed",
+          "not_queried": "Not queried"
+        }
       },
       "buienalarm_raw": {
-        "name": "Buienalarm raw data"
+        "name": "Buienalarm raw data",
+        "state": {
+          "ok": "OK",
+          "failed": "Failed",
+          "not_queried": "Not queried"
+        }
+      }
+    }
+  },
+  "selector": {
+    "data_source": {
+      "options": {
+        "buienradar": "Buienradar only",
+        "buienradar_primary": "Buienradar, fall back to Buienalarm",
+        "buienalarm": "Buienalarm only",
+        "buienalarm_primary": "Buienalarm, fall back to Buienradar",
+        "combined": "Combined (Buienradar + Buienalarm)"
       }
     }
   }
