@@ -65,7 +65,12 @@ def combine_samples(
 ) -> list[RainSample]:
     """Combine both sources onto a shared time grid, taking the max per slot.
 
-    Slots with no data from either source are treated as dry (0.0 mm/h).
+    Slots with no data from either source are treated as dry (0.0 mm/h),
+    with one exception: if the very first ("now") slot is empty but the next
+    one has data, the first slot takes that next value. Buienradar's feed
+    starts at the *upcoming* 5-minute mark rather than the current one, so
+    without this a Buienradar-only forecast would always report the current
+    slot as dry, even mid-shower.
     Always returns ``window / grid`` samples, in order, starting at the grid
     slot containing ``now``.
     """
@@ -79,16 +84,22 @@ def combine_samples(
         buienalarm or [], grid_start=grid_start, grid=grid, slot_count=slot_count
     )
 
-    combined: list[RainSample] = []
+    values: list[float | None] = []
     for idx in range(slot_count):
         candidates = [
             slots[idx]
             for slots in (buienradar_slots, buienalarm_slots)
             if idx in slots
         ]
-        value = max(candidates) if candidates else 0.0
-        combined.append(RainSample(time=grid_start + idx * grid, mm_per_hour=value))
-    return combined
+        values.append(max(candidates) if candidates else None)
+
+    if len(values) > 1 and values[0] is None and values[1] is not None:
+        values[0] = values[1]
+
+    return [
+        RainSample(time=grid_start + idx * grid, mm_per_hour=value or 0.0)
+        for idx, value in enumerate(values)
+    ]
 
 
 def _char_for_intensity(mm_per_hour: float) -> str:

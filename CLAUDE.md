@@ -11,12 +11,18 @@ See README.md for the user-facing description, installation, and sensor list.
 
 ## Commands
 
-There is no bundled test suite, linter, or build step — this is a plain HA custom component (no `pyproject.toml`,
-no packaging). Validation happens two ways:
+There is no linter or build step — this is a plain HA custom component (no `pyproject.toml`, no packaging).
+Validation happens these ways:
 
-- **Static/CI validation** — two GitHub Actions workflows run on every push (`.github/workflows/`):
+- **Unit tests** — `python3 -m pytest tests` (needs only `pytest`). `tests/` covers the pure logic in
+  `helpers.py`/`api.py`; `tests/conftest.py` loads those modules under a stand-in package name
+  (`buienwatch_pure`) and stubs `aiohttp` when it isn't installed, so no Home Assistant install is needed.
+  Runs in CI via `.github/workflows/tests.yml`. Anything that imports `homeassistant.*` (config flow,
+  coordinator, entities) is **not** covered by these tests.
+- **Static/CI validation** — two more GitHub Actions workflows run on every push (`.github/workflows/`):
   `validate-with-hassfest.yaml` (Home Assistant's own manifest/integration structure linter) and
-  `validate-hacs.yml` (HACS repository requirements). Check their status with:
+  `validate-hacs.yml` (HACS repository requirements). Both also run on a daily cron, which GitHub
+  auto-disables after 60 days without a push. Check their status with:
   ```
   gh run list --repo guysie/buienwatch --limit 5
   ```
@@ -24,8 +30,7 @@ no packaging). Validation happens two ways:
 - **Logic testing without a Home Assistant install** — `helpers.py` and `api.py` deliberately have zero
   `homeassistant.*` imports (see Architecture below), so their functions (`combine_samples`, `build_bar_graph`,
   `compute_gauges`, `_buienradar_code_to_mm_per_hour`, `_resolve_buienradar_time`) can be exercised directly
-  with a throwaway script and stdlib-only stubbing of `aiohttp` — no HA install or network access required.
-  There's no committed test file for this yet; write one-off scratch scripts when validating changes to this logic.
+  without an HA install or network access. Add a test to `tests/test_logic.py` when changing this logic.
 - **End-to-end verification** requires a real (or dev-container) Home Assistant instance: copy
   `custom_components/buienwatch/` into its `custom_components/`, restart, and add the integration via the UI.
   `homeassistant` and `aiohttp` are not installed in this repo's environment.
@@ -52,7 +57,11 @@ Buienalarm returns JSON with Unix timestamps already in mm/h. `combine_samples()
 source's samples onto a shared 5-minute UTC-normalized grid and takes the **max** value per slot where both have
 data — this is a deliberate design choice (worst-case/cautious forecast), not an average or fallback chain.
 Grid slots with no data from either source are treated as dry (`0.0`), so "no rain" and "missing data" are
-currently indistinguishable at the sensor level.
+currently indistinguishable at the sensor level. One exception: Buienradar's feed starts at the *upcoming*
+5-minute mark, not the current one (observed live 2026-12-06: polled 18:32, first sample 18:35), so the
+"now" slot would always be empty in Buienradar-only/fallback modes. `combine_samples()` therefore copies
+slot 1 into slot 0 when slot 0 has no data from any source and slot 1 does — only that single leading slot,
+and never over a real reading (Buienalarm does cover the current slot, so Combined mode is unaffected).
 
 **Entity/sensor layout** (`entity.py`, `sensor.py`, `select.py`): `BuienwatchEntity` is the shared `CoordinatorEntity`
 base, keyed by `entry.entry_id` for `DeviceInfo`. Each tracked entity gets 7 sensors — 5 enabled by default (bar
@@ -64,7 +73,8 @@ the `DataSourceMode` right from the device page: Buienradar-only, Buienalarm-onl
 primary-with-fallback modes (try one source, only query the other if the first errors/is unavailable).
 
 **Options are applied live, never via reload.** Both `CONF_POLL_INTERVAL` and `CONF_DATA_SOURCE` live in
-`entry.options`, but neither change triggers `async_reload` (deliberately — a reload would flicker every entity
+`entry.options` — so anything that writes options must merge into the existing dict, not replace it (the
+options flow only shows the poll interval and once wiped the data source this way), but neither change triggers `async_reload` (deliberately — a reload would flicker every entity
 unavailable, which defeats the point of a device-page select for something meant to feel instant):
 - `coordinator.data_source_mode` is a *property* that reads `entry.options[CONF_DATA_SOURCE]` fresh on every poll —
   no caching, so a mode change just takes effect on the next `_async_update_data()` call.
@@ -154,9 +164,9 @@ gain confidence there, though the constant-ratio derivation itself doesn't depen
 
 ## Known gaps (see git log / commit messages for context)
 
-- HACS validation (`validate-hacs.yml`) currently fails on the "brands" check — `buienwatch` isn't registered in
-  the community [home-assistant/brands](https://github.com/home-assistant/brands) repo. That requires a separate
-  PR there with icon assets; it doesn't block installing via HACS as a custom repository.
-- Buienalarm's actual forecast horizon/interval hasn't been confirmed against a live response — the design
-  degrades gracefully if it's shorter than the 2-hour window, but that makes "dry" and "short horizon"
-  indistinguishable in the combined output.
+- Buienalarm's horizon, from one live response (2026-12-06, `radar-nl`): 26 samples at 5-minute spacing,
+  starting at the current slot — just enough to cover the 2-hour window. If it's ever shorter (not checked for
+  the other radar tiers), "dry" and "short horizon" are indistinguishable in the combined output.
+- The tracked entity's ID is stored in `entry.data` and baked into every unique ID; renaming that
+  `person`/`device_tracker` breaks the entry, and there is no reconfigure flow to repoint it.
+- `manifest.json`'s `version` must be bumped by hand to match each release tag.
