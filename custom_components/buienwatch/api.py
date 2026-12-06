@@ -69,14 +69,28 @@ def _resolve_buienradar_time(hour: int, minute: int, *, now: datetime) -> dateti
 
     Buienradar's plain-text feed carries no date, only a time-of-day in
     Europe/Amsterdam local time. ``now`` must already be in that timezone.
-    Readings run forward from "now", so if a parsed time appears to be well
-    in the past relative to `now` it must actually be just after midnight
-    the next day.
+    Readings run forward from "now", so the reading is the first moment that
+    wall-clock time occurs from half an hour before ``now`` onwards (the slack
+    must stay under the hour that repeats when the clocks go back) — which lands
+    on tomorrow for a just-after-midnight reading seen late in the evening,
+    and on the second 02:xx of the night the clocks go back when the first
+    one has already passed.
     """
-    candidate = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if candidate < now - timedelta(hours=1):
-        candidate += timedelta(days=1)
-    return candidate
+    earliest = now.astimezone(timezone.utc) - timedelta(minutes=30)
+    candidates = [
+        (now + timedelta(days=days)).replace(
+            hour=hour, minute=minute, second=0, microsecond=0, fold=fold
+        )
+        for days in (0, 1)
+        for fold in (0, 1)
+    ]
+    # Compare in UTC: same-timezone datetimes compare by wall clock, which is
+    # exactly what's ambiguous here.
+    candidates.sort(key=lambda candidate: candidate.astimezone(timezone.utc))
+    for candidate in candidates:
+        if candidate.astimezone(timezone.utc) >= earliest:
+            return candidate
+    return candidates[-1]  # pragma: no cover - tomorrow is always late enough
 
 
 async def async_fetch_buienradar(
@@ -132,6 +146,8 @@ async def async_fetch_buienalarm(
                     f"Buienalarm returned HTTP {response.status}"
                 )
             payload = await response.json(content_type=None)
+    except ValueError as err:
+        raise BuienwatchParseError(f"Buienalarm returned invalid JSON: {err}") from err
     except TimeoutError as err:
         raise BuienwatchConnectionError("Timed out contacting Buienalarm") from err
     except aiohttp.ClientError as err:

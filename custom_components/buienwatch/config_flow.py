@@ -122,7 +122,10 @@ class BuienwatchOptionsFlow(OptionsFlow):
             # source mode (set via the device-page select entity), which this
             # form doesn't show and must not wipe.
             return self.async_create_entry(
-                data={**self.config_entry.options, **user_input}
+                data={
+                    **self.config_entry.options,
+                    CONF_POLL_INTERVAL: int(user_input[CONF_POLL_INTERVAL]),
+                }
             )
 
         return self.async_show_form(

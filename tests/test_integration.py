@@ -5,6 +5,8 @@ Skipped unless ``pytest-homeassistant-custom-component`` is installed.
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
+import logging
+
 import pytest
 
 pytest.importorskip("pytest_homeassistant_custom_component")
@@ -155,6 +157,7 @@ async def test_options_flow_keeps_data_source(hass, located, buienradar, buienal
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == {"data_source": "buienalarm", "poll_interval": 10}
+    assert isinstance(entry.options["poll_interval"], int)
     assert entry.runtime_data.update_interval == timedelta(minutes=10)
 
 
@@ -247,3 +250,60 @@ async def test_unload(hass, located, buienradar, buienalarm):
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.rain_guy_forecast").state == "unavailable"
+
+
+async def test_zone_fallback_for_tracker_without_coordinates(hass, buienradar, buienalarm):
+    hass.states.async_set("zone.home", "0", {"latitude": 52.1, "longitude": 5.1})
+    hass.states.async_set(PERSON, "home", {"friendly_name": "Guy"})
+    await setup_entry(hass)
+    assert buienradar.await_args.args[1:] == (52.1, 5.1)
+
+
+async def test_in_zones_fallback(hass, buienradar, buienalarm):
+    hass.states.async_set("zone.work", "0", {"latitude": 51.5, "longitude": 4.5})
+    hass.states.async_set(PERSON, "Work", {"friendly_name": "Guy", "in_zones": ["zone.work"]})
+    await setup_entry(hass)
+    assert buienradar.await_args.args[1:] == (51.5, 4.5)
+
+
+async def test_no_location_fails_setup(hass, buienradar, buienalarm):
+    hass.states.async_set(PERSON, "not_home", {"friendly_name": "Guy"})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=PERSON, data={"tracked_entity_id": PERSON})
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    buienradar.assert_not_awaited()
+
+
+async def test_source_outage_is_logged_once(hass, located, buienradar, buienalarm, caplog):
+    buienradar.side_effect = BuienwatchConnectionError("down")
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+
+    def records(level):
+        return [r for r in caplog.records if r.levelno == level and "Buienradar" in r.message]
+
+    assert len(records(logging.WARNING)) == 1
+
+    buienradar.side_effect = None
+    with caplog.at_level(logging.INFO):
+        await coordinator.async_refresh()
+    assert len(records(logging.INFO)) == 1
+    assert hass.states.get("sensor.rain_guy_forecast").attributes["buienradar_available"] is True
+
+
+async def test_raw_sensor_samples_are_not_recorded(hass, located, buienradar, buienalarm):
+    entry = await setup_entry(hass)
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_buienalarm_raw")
+    registry.async_update_entity(entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    state = hass.states.get(entity_id)
+    assert state.state == "ok"
+    assert len(state.attributes["samples"]) == 24
+    assert state.attributes["radar_source"] == "radar-nl"
+    entity = hass.data["entity_components"]["sensor"].get_entity(entity_id)
+    assert "samples" in entity._unrecorded_attributes

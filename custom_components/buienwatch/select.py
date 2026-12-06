@@ -6,7 +6,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_DATA_SOURCE, DEFAULT_DATA_SOURCE, DataSourceMode
+from .const import CONF_DATA_SOURCE, DataSourceMode
 from .coordinator import BuienwatchDataUpdateCoordinator
 from .entity import BuienwatchConfigEntry, BuienwatchEntity
 
@@ -36,17 +36,17 @@ class BuienwatchDataSourceSelect(BuienwatchEntity, SelectEntity):
         super().__init__(coordinator)
         self._entry = entry
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_data_source"
-        # Initialise from persisted options so the correct value shows on startup,
-        # without waiting for the coordinator's first refresh.
-        self._attr_current_option = entry.options.get(CONF_DATA_SOURCE, DEFAULT_DATA_SOURCE)
+
+    @property
+    def current_option(self) -> str:
+        """Return the mode straight from the entry's options, the one source of truth."""
+        return self.coordinator.data_source_mode.value
 
     async def async_select_option(self, option: str) -> None:
         """Persist the new data source mode and refresh immediately."""
-        self._attr_current_option = option
-        self.async_write_ha_state()
-
         new_options = {**self._entry.options, CONF_DATA_SOURCE: DataSourceMode(option)}
         self.hass.config_entries.async_update_entry(self._entry, options=new_options)
+        self.async_write_ha_state()
 
         # The coordinator reads the mode live on every poll — request one now
         # so the change is reflected immediately instead of on the next

@@ -131,6 +131,7 @@ class BuienwatchMinutesUntilStartSensor(BuienwatchEntity, SensorEntity):
     _attr_translation_key = "minutes_until_start"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_suggested_display_precision = 0
 
     def __init__(self, coordinator: BuienwatchDataUpdateCoordinator) -> None:
         """Initialise the sensor."""
@@ -149,6 +150,7 @@ class BuienwatchMinutesUntilStopSensor(BuienwatchEntity, SensorEntity):
     _attr_translation_key = "minutes_until_stop"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_suggested_display_precision = 0
 
     def __init__(self, coordinator: BuienwatchDataUpdateCoordinator) -> None:
         """Initialise the sensor."""
@@ -166,6 +168,8 @@ class BuienwatchRawSensor(BuienwatchEntity, SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
+    # Two hours of samples, rewritten on every poll — keep it out of the database.
+    _unrecorded_attributes = frozenset({"samples"})
 
     def __init__(
         self,

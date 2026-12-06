@@ -8,8 +8,14 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_LATITUDE, ATTR_LONGITUDE, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.const import (
+    ATTR_LATITUDE,
+    ATTR_LONGITUDE,
+    STATE_HOME,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -27,6 +33,10 @@ from .const import (
 from .helpers import combine_samples, build_bar_graph, compute_gauges
 
 _LOGGER = logging.getLogger(__name__)
+
+# Spelled out rather than imported from the zone integration, which would
+# make it a manifest dependency for the sake of one constant.
+ENTITY_ID_HOME = "zone.home"
 
 # A fetch function's signature is async_fetch_buienradar/async_fetch_buienalarm's:
 # (session, lat, lon) -> list[RainSample].
@@ -57,6 +67,9 @@ class BuienwatchDataUpdateCoordinator(DataUpdateCoordinator[BuienwatchData]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Initialise the coordinator."""
         self._entry = entry
+        # Sources whose last fetch failed, so an outage (or a trip outside
+        # Buienradar's coverage) is logged once rather than on every poll.
+        self._failing_sources: set[str] = set()
         self._session = async_get_clientsession(hass)
         interval_minutes = entry.options.get(
             CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL_MINUTES
@@ -96,10 +109,10 @@ class BuienwatchDataUpdateCoordinator(DataUpdateCoordinator[BuienwatchData]):
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             raise UpdateFailed(f"{self.tracked_entity_id} is unavailable")
 
-        lat = state.attributes.get(ATTR_LATITUDE)
-        lon = state.attributes.get(ATTR_LONGITUDE)
-        if lat is None or lon is None:
+        location = self._location_of(state)
+        if location is None:
             raise UpdateFailed(f"{self.tracked_entity_id} has no known location")
+        lat, lon = location
 
         mode = self.data_source_mode
         buienradar_samples, buienalarm_samples = await self._fetch_for_mode(mode, lat, lon)
@@ -129,6 +142,26 @@ class BuienwatchDataUpdateCoordinator(DataUpdateCoordinator[BuienwatchData]):
             latitude=float(lat),
             longitude=float(lon),
         )
+
+    def _location_of(self, state: State) -> tuple[float, float] | None:
+        """Return the tracked entity's coordinates, falling back to its zone.
+
+        Router/Bluetooth-style device trackers report which zone they're in
+        but carry no coordinates of their own; use that zone's centre.
+        """
+        candidates = [state]
+        zone_ids = list(state.attributes.get("in_zones") or [])
+        if state.state == STATE_HOME:
+            zone_ids.append(ENTITY_ID_HOME)
+        candidates.extend(
+            zone for zone_id in zone_ids if (zone := self.hass.states.get(zone_id))
+        )
+        for candidate in candidates:
+            lat = candidate.attributes.get(ATTR_LATITUDE)
+            lon = candidate.attributes.get(ATTR_LONGITUDE)
+            if lat is not None and lon is not None:
+                return lat, lon
+        return None
 
     async def _fetch_for_mode(
         self, mode: DataSourceMode, lat: float, lon: float
@@ -193,10 +226,24 @@ class BuienwatchDataUpdateCoordinator(DataUpdateCoordinator[BuienwatchData]):
     ) -> list[RainSample] | None:
         """Call an API fetch function, returning None (and logging) on any failure."""
         try:
-            return await fetch(self._session, lat, lon)
+            samples = await fetch(self._session, lat, lon)
         except BuienwatchApiError as err:
-            _LOGGER.warning("%s unavailable for %s: %s", source_name, self.tracked_entity_id, err)
+            _LOGGER.log(
+                logging.DEBUG if source_name in self._failing_sources else logging.WARNING,
+                "%s unavailable for %s: %s",
+                source_name, self.tracked_entity_id, err,
+            )
+            self._failing_sources.add(source_name)
             return None
         except Exception:
-            _LOGGER.exception("Unexpected error fetching %s for %s", source_name, self.tracked_entity_id)
+            if source_name not in self._failing_sources:
+                _LOGGER.exception(
+                    "Unexpected error fetching %s for %s", source_name, self.tracked_entity_id
+                )
+            self._failing_sources.add(source_name)
             return None
+
+        if source_name in self._failing_sources:
+            self._failing_sources.discard(source_name)
+            _LOGGER.info("%s is available again for %s", source_name, self.tracked_entity_id)
+        return samples

@@ -4,8 +4,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+import asyncio
+
 from buienwatch_pure.api import (
+    BuienwatchParseError,
     RainSample,
+    async_fetch_buienalarm,
     _buienradar_code_to_mm_per_hour,
     _resolve_buienradar_time,
 )
@@ -157,3 +161,57 @@ def test_buienradar_time_keeps_slightly_past_reading_today():
     assert _resolve_buienradar_time(18, 30, now=now) == datetime(
         2026, 12, 6, 18, 30, tzinfo=AMS
     )
+
+
+def test_buienradar_time_just_past_midnight_stays_today():
+    now = datetime(2026, 12, 7, 0, 2, tzinfo=AMS)
+    assert _resolve_buienradar_time(0, 0, now=now) == datetime(2026, 12, 7, 0, 0, tzinfo=AMS)
+
+
+def test_buienradar_time_when_clocks_go_back():
+    # 25 Oct 2026: 03:00 CEST becomes 02:00 CET, so 02:xx happens twice.
+    utc = timezone.utc
+    first_pass = datetime(2026, 10, 25, 0, 58, tzinfo=utc).astimezone(AMS)  # 02:58 CEST
+    assert _resolve_buienradar_time(2, 0, now=first_pass).astimezone(utc) == datetime(
+        2026, 10, 25, 1, 0, tzinfo=utc
+    )  # the second 02:00, two minutes ahead
+    before = datetime(2026, 10, 24, 23, 58, tzinfo=utc).astimezone(AMS)  # 01:58 CEST
+    assert _resolve_buienradar_time(2, 5, now=before).astimezone(utc) == datetime(
+        2026, 10, 25, 0, 5, tzinfo=utc
+    )  # the first 02:05
+    second_pass = datetime(2026, 10, 25, 1, 28, tzinfo=utc).astimezone(AMS)  # 02:28 CET
+    assert _resolve_buienradar_time(2, 30, now=second_pass).astimezone(utc) == datetime(
+        2026, 10, 25, 1, 30, tzinfo=utc
+    )
+
+
+def test_buienradar_time_when_clocks_go_forward():
+    # 29 Mar 2026: 02:00 CET becomes 03:00 CEST.
+    utc = timezone.utc
+    now = datetime(2026, 3, 29, 0, 58, tzinfo=utc).astimezone(AMS)  # 01:58 CET
+    assert _resolve_buienradar_time(3, 5, now=now).astimezone(utc) == datetime(
+        2026, 3, 29, 1, 5, tzinfo=utc
+    )
+
+
+class _FakeResponse:
+    status = 200
+
+    async def json(self, content_type=None):
+        raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _FakeSession:
+    def get(self, url, timeout=None):
+        return _FakeResponse()
+
+
+def test_buienalarm_invalid_json_is_a_parse_error():
+    with pytest.raises(BuienwatchParseError):
+        asyncio.run(async_fetch_buienalarm(_FakeSession(), 52.37, 4.89))

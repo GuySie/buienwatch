@@ -45,6 +45,8 @@ Validation happens these ways:
 multiple config entries — enforced via `async_set_unique_id(tracked_entity_id)` in `config_flow.py`. On every poll,
 the coordinator re-reads the tracked entity's *current* `latitude`/`longitude` from `hass.states` before fetching —
 so a moving phone gets forecasts for wherever it currently is, not a fixed location captured at setup time.
+Trackers without coordinates of their own (router/Bluetooth scanners) fall back to the centre of the zone
+they report — the `in_zones` attribute, or `zone.home` when the state is `home` (`coordinator._location_of()`).
 
 **Pure logic is deliberately isolated from Home Assistant.** `api.py` (HTTP fetch + raw parsing) and `helpers.py`
 (combining sources, building the bar graph, computing gauge values) import nothing from `homeassistant.*` — only
@@ -55,7 +57,9 @@ that's what makes them testable without a full HA install (see Commands above).
 **Two independently-cadenced sources, reconciled onto one grid.** Buienradar returns bare `"XXX|HH:MM"` lines
 (code 000-255, converted via `10 ** ((code-109)/32)` to mm/h) with no date — `_resolve_buienradar_time()` in
 `api.py` resolves these against Europe/Amsterdam local time specifically (`zoneinfo.ZoneInfo`, not the host's
-system timezone, which is often UTC in Docker deployments and would otherwise misalign samples by 1-2 hours).
+system timezone, which is often UTC in Docker deployments and would otherwise misalign samples by 1-2 hours),
+picking the first occurrence of that wall-clock time from 30 minutes before now — compared in UTC, so the
+repeated 02:xx hour when the clocks go back resolves correctly.
 Buienalarm returns JSON with Unix timestamps already in mm/h. `combine_samples()` in `helpers.py` snaps both
 source's samples onto a shared 5-minute UTC-normalized grid and takes the **max** value per slot where both have
 data — this is a deliberate design choice (worst-case/cautious forecast), not an average or fallback chain.
@@ -98,7 +102,9 @@ unavailable, which defeats the point of a device-page select for something meant
 
 **Fetch strategy is mode-dependent** (`coordinator._fetch_for_mode()`), and only Combined mode fetches both sources
 unconditionally. `_safe_fetch()` wraps a single source's fetch and turns any `BuienwatchApiError`/unexpected
-exception into `None` (logged) rather than raising, so per-mode dispatch never needs its own try/except:
+exception into `None` rather than raising, so per-mode dispatch never needs its own try/except. It logs a
+source's failure at warning level once, then at debug until that source recovers (logged at info) — a tracker
+outside NL/BE fails Buienradar on every poll, which would otherwise flood the log:
 - `BUIENRADAR` / `BUIENALARM` — fetch only that one source. No fallback: if it fails, the update fails.
 - `COMBINED` — fetch both concurrently via `asyncio.gather()` regardless of each other's outcome; one failing still
   lets the other serve data.
