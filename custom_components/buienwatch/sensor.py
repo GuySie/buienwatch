@@ -8,10 +8,9 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfTime, UnitOfVolumetricFlux
+from homeassistant.const import EntityCategory, UnitOfTime, UnitOfVolumetricFlux
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import RainSample
 from .coordinator import BuienwatchDataUpdateCoordinator
@@ -21,7 +20,7 @@ from .entity import BuienwatchConfigEntry, BuienwatchEntity
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: BuienwatchConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up Buienwatch sensor entities from a config entry."""
     coordinator = entry.runtime_data

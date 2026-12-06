@@ -4,7 +4,7 @@ from __future__ import annotations
 from homeassistant.components.select import SelectEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CONF_DATA_SOURCE, DEFAULT_DATA_SOURCE, DataSourceMode
 from .coordinator import BuienwatchDataUpdateCoordinator
@@ -14,7 +14,7 @@ from .entity import BuienwatchConfigEntry, BuienwatchEntity
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: BuienwatchConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the data source select entity."""
     async_add_entities([BuienwatchDataSourceSelect(entry.runtime_data, entry)])

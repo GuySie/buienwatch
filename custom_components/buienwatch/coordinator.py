@@ -65,6 +65,7 @@ class BuienwatchDataUpdateCoordinator(DataUpdateCoordinator[BuienwatchData]):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=timedelta(minutes=interval_minutes),
         )

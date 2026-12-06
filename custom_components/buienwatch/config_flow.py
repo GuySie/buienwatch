@@ -34,7 +34,9 @@ class BuienwatchConfigFlow(ConfigFlow, domain=DOMAIN):
             entity_id = user_input[CONF_TRACKED_ENTITY_ID]
 
             await self.async_set_unique_id(entity_id)
-            self._abort_if_unique_id_configured()
+            # Nothing to update on a duplicate, and this integration applies
+            # option changes through an update listener rather than reloads.
+            self._abort_if_unique_id_configured(reload_on_update=False)
 
             state = self.hass.states.get(entity_id)
             friendly_name = state.name if state else entity_id
